@@ -104,11 +104,13 @@
     NSCharacterSet* allowedCharacters = [NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"];
     NSString* encodedDeviceName = [deviceName stringByAddingPercentEncodingWithAllowedCharacters:allowedCharacters];
 
+    [_httpManager setUseTrueUid:(state != nil && ![state containsString:@"MJOLNIR"])];
+
     PAIRING_CONFIG config = { 0 };
     config.pin = [PIN UTF8String];
     config.clientCertPem = [clientCertPem UTF8String];
     config.clientKeyPem = [clientKeyPem UTF8String];
-    config.uniqueId = NULL;
+    config.uniqueId = [[_httpManager uniqueId] UTF8String];
     config.clientDeviceName = [encodedDeviceName UTF8String];
     config.appVersion = [appVersion UTF8String];
 

@@ -15,6 +15,12 @@
 
 - (id) initWithHost:(TemporaryHost*) host;
 - (id) initWithAddress:(NSString*) hostAddressPortString httpsPort:(unsigned short) httpsPort serverCert:(NSData*) serverCert;
+- (id) initWithAddress:(NSString*) hostAddressPortString
+             httpsPort:(unsigned short) httpsPort
+            serverCert:(NSData*) serverCert
+            useTrueUid:(BOOL) useTrueUid;
+- (void) setUseTrueUid:(BOOL) useTrueUid;
+- (NSString*) uniqueId;
 - (NSURLRequest*) newAppListRequest;
 - (NSURLRequest*) newServerInfoRequest:(bool)fastFail;
 - (NSURLRequest*) newHttpServerInfoRequest:(bool)fastFail;
@@ -33,5 +39,4 @@
                                 error:(NSError**)error;
 
 @end
-
 
