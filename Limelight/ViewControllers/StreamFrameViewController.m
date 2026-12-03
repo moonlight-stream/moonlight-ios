@@ -133,7 +133,7 @@
     [self.view addGestureRecognizer:_playPauseTapGestureRecognizer];
 
 #else
-    _exitSwipeRecognizer = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(edgeSwiped)];
+    _exitSwipeRecognizer = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(edgeSwiped:)];
     _exitSwipeRecognizer.edges = UIRectEdgeLeft;
     _exitSwipeRecognizer.delaysTouchesBegan = NO;
     _exitSwipeRecognizer.delaysTouchesEnded = NO;
@@ -424,11 +424,25 @@
     [self returnToMainFrame];
 }
 
-- (void)edgeSwiped {
+#if !TARGET_OS_TV
+- (void)edgeSwiped:(UIScreenEdgePanGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateEnded) {
+        return;
+    }
+
+    CGPoint translation = [gesture translationInView:self.view];
+    CGPoint velocity = [gesture velocityInView:self.view];
+    BOOL deliberateSwipe = (translation.x >= 100.0 || (velocity.x >= 500.0 && translation.x >= 50.0)) &&
+                           fabs(translation.x) > fabs(translation.y);
+    if (!deliberateSwipe) {
+        return;
+    }
+
     Log(LOG_I, @"User swiped to end stream");
     
     [self returnToMainFrame];
 }
+#endif
 
 - (void) connectionStarted {
     Log(LOG_I, @"Connection started");
