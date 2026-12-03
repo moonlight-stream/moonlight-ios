@@ -23,21 +23,9 @@ static NSString* DB_NAME = @"Limelight_iOS.sqlite";
 #endif
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
-#if !TARGET_OS_TV
-    UIApplicationShortcutItem* shortcut = [launchOptions valueForKey:UIApplicationLaunchOptionsShortcutItemKey];
-    if (shortcut != nil) {
-        _pcUuidToLoad = (NSString*)[shortcut.userInfo objectForKey:@"UUID"];
-    }
-#endif
+    // Home screen shortcuts are delivered to SceneDelegate under the UIScene lifecycle
     return YES;
 }
-
-#if !TARGET_OS_TV
-- (void)application:(UIApplication *)application performActionForShortcutItem:(UIApplicationShortcutItem *)shortcutItem completionHandler:(void (^)(BOOL succeeded))completionHandler {
-    _pcUuidToLoad = (NSString*)[shortcutItem.userInfo objectForKey:@"UUID"];
-    _shortcutCompletionHandler = completionHandler;
-}
-#endif
 
 - (void)applicationWillResignActive:(UIApplication *)application
 {
@@ -209,6 +197,46 @@ static NSString* DB_NAME = @"Limelight_iOS.sqlite";
 #else
     return [[self applicationDocumentsDirectory] URLByAppendingPathComponent:DB_NAME];
 #endif
+}
+
+@end
+
+@implementation SceneDelegate
+
+- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)connectionOptions {
+    AppDelegate* appDelegate = (AppDelegate*)[UIApplication sharedApplication].delegate;
+
+    // Load the same storyboard UIKit used before scene adoption (UIMainStoryboardFile,
+    // which resolves to the iPad variant on iPad and Main on tvOS)
+    NSString* storyboardName = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"UIMainStoryboardFile"];
+    UIStoryboard* storyboard = [UIStoryboard storyboardWithName:storyboardName bundle:nil];
+
+    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene*)scene];
+    self.window.rootViewController = [storyboard instantiateInitialViewController];
+
+    // Existing code reaches the window through the app delegate
+    appDelegate.window = self.window;
+    [self.window makeKeyAndVisible];
+
+#if !TARGET_OS_TV
+    UIApplicationShortcutItem* shortcut = connectionOptions.shortcutItem;
+    if (shortcut != nil) {
+        appDelegate.pcUuidToLoad = (NSString*)[shortcut.userInfo objectForKey:@"UUID"];
+    }
+#endif
+}
+
+#if !TARGET_OS_TV
+- (void)windowScene:(UIWindowScene *)windowScene performActionForShortcutItem:(UIApplicationShortcutItem *)shortcutItem completionHandler:(void (^)(BOOL succeeded))completionHandler {
+    AppDelegate* appDelegate = (AppDelegate*)[UIApplication sharedApplication].delegate;
+    appDelegate.pcUuidToLoad = (NSString*)[shortcutItem.userInfo objectForKey:@"UUID"];
+    appDelegate.shortcutCompletionHandler = completionHandler;
+}
+#endif
+
+- (void)sceneDidEnterBackground:(UIScene *)scene {
+    // applicationWillTerminate: is not reliably called once the scene has been backgrounded
+    [(AppDelegate*)[UIApplication sharedApplication].delegate saveContext];
 }
 
 @end
