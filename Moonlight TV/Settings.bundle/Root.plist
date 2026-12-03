@@ -200,12 +200,14 @@
 				<string>0</string>
 				<string>1</string>
 				<string>2</string>
+				<string>3</string>
 			</array>
 			<key>Titles</key>
 			<array>
 				<string>Auto</string>
 				<string>H.264</string>
 				<string>HEVC</string>
+				<string>AV1</string>
 			</array>
 		</dict>
 		<dict>
