@@ -29,6 +29,20 @@ static NSString* DB_NAME = @"Limelight_iOS.sqlite";
         _pcUuidToLoad = (NSString*)[shortcut.userInfo objectForKey:@"UUID"];
     }
 #endif
+    if (@available(iOS 13.0, tvOS 13.0, *)) {
+        // Window setup is handled by SceneDelegate
+    }
+    else {
+#if TARGET_OS_TV
+        NSString *storyboardName = @"Main";
+#else
+        NSString *storyboardName = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? @"iPad" : @"iPhone";
+#endif
+        UIStoryboard *storyboard = [UIStoryboard storyboardWithName:storyboardName bundle:nil];
+        self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+        self.window.rootViewController = [storyboard instantiateInitialViewController];
+        [self.window makeKeyAndVisible];
+    }
     return YES;
 }
 
@@ -209,6 +223,54 @@ static NSString* DB_NAME = @"Limelight_iOS.sqlite";
 #else
     return [[self applicationDocumentsDirectory] URLByAppendingPathComponent:DB_NAME];
 #endif
+}
+
+@end
+
+@implementation SceneDelegate
+
+- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)connectionOptions
+{
+    if (![scene isKindOfClass:[UIWindowScene class]]) {
+        return;
+    }
+
+    UIWindowScene *windowScene = (UIWindowScene *)scene;
+    AppDelegate *appDelegate = (AppDelegate *)[UIApplication sharedApplication].delegate;
+
+#if !TARGET_OS_TV
+    UIApplicationShortcutItem *shortcut = connectionOptions.shortcutItem;
+    if (shortcut != nil) {
+        appDelegate.pcUuidToLoad = (NSString *)[shortcut.userInfo objectForKey:@"UUID"];
+    }
+#endif
+
+#if TARGET_OS_TV
+    NSString *storyboardName = @"Main";
+#else
+    NSString *storyboardName = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? @"iPad" : @"iPhone";
+#endif
+    UIStoryboard *storyboard = [UIStoryboard storyboardWithName:storyboardName bundle:nil];
+
+    self.window = [[UIWindow alloc] initWithWindowScene:windowScene];
+    self.window.rootViewController = [storyboard instantiateInitialViewController];
+    appDelegate.window = self.window;
+    [self.window makeKeyAndVisible];
+}
+
+#if !TARGET_OS_TV
+- (void)windowScene:(UIWindowScene *)windowScene performActionForShortcutItem:(UIApplicationShortcutItem *)shortcutItem completionHandler:(void (^)(BOOL succeeded))completionHandler
+{
+    AppDelegate *appDelegate = (AppDelegate *)[UIApplication sharedApplication].delegate;
+    [appDelegate application:[UIApplication sharedApplication]
+performActionForShortcutItem:shortcutItem
+           completionHandler:completionHandler];
+}
+#endif
+
+- (void)sceneDidEnterBackground:(UIScene *)scene
+{
+    [(AppDelegate *)[UIApplication sharedApplication].delegate saveContext];
 }
 
 @end

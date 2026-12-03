@@ -587,7 +587,22 @@
 - (void) updatePreferredDisplayMode:(BOOL)streamActive {
 #if TARGET_OS_TV
     if (@available(tvOS 11.2, *)) {
-        UIWindow* window = [[[UIApplication sharedApplication] delegate] window];
+        UIWindow* window = self.view.window;
+        if (window == nil) {
+            window = [[[UIApplication sharedApplication] delegate] window];
+        }
+        if (window == nil) {
+            if (@available(tvOS 13.0, *)) {
+                for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+                    if ([scene isKindOfClass:[UIWindowScene class]]) {
+                        window = ((UIWindowScene *)scene).windows.firstObject;
+                        if (window != nil) {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
         AVDisplayManager* displayManager = [window avDisplayManager];
         
         // This logic comes from Kodi and MrMC
