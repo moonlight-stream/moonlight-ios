@@ -42,6 +42,9 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
     id<UserInteractionDelegate> interactionDelegate;
     NSTimer* interactionTimer;
     BOOL hasUserInteracted;
+#if !TARGET_OS_TV && defined(__IPHONE_27_1)
+    NSInteger lastHingeStatus;
+#endif
     
     NSDictionary<NSString *, NSNumber *> *dictCodes;
 }
@@ -115,6 +118,25 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
         [self addGestureRecognizer:stylusHoverRecognizer];
     }
 #endif
+
+#if defined(__IPHONE_27_1)
+    if (@available(iOS 27.1, *)) {
+        lastHingeStatus = UIHingeStatusUnknown;
+        __weak typeof(self) weakSelf = self;
+        UIHingeInteraction *hingeInteraction = [[UIHingeInteraction alloc] initWithUpdateHandler:^(UIHingeInteraction *interaction, UIHingeInteractionUpdate *update) {
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf == nil) {
+                return;
+            }
+            UIHingeStatus status = update.hinge != nil ? update.hinge.status : UIHingeStatusUnknown;
+            if (status != strongSelf->lastHingeStatus) {
+                strongSelf->lastHingeStatus = status;
+                [strongSelf updateLayout];
+            }
+        }];
+        [self addInteraction:hingeInteraction];
+    }
+#endif
 #endif
     
     x1mouse = [[X1Mouse alloc] init];
@@ -168,7 +190,9 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 }
 
 - (void) updateLayout {
-    // Subviews and on-screen controls relayout hook
+#if !TARGET_OS_TV
+    [onScreenControls updateLayout];
+#endif
 }
 
 - (OnScreenControlsLevel) getCurrentOscState {

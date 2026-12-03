@@ -59,8 +59,9 @@
     BOOL l3Set;
     BOOL r3Set;
     
-    BOOL _iPad;
+    BOOL _useLargeLayout;
     CGRect _controlArea;
+    CGRect _activeVerticalDivisionRect;
     UIView* _view;
     OnScreenControlsLevel _level;
     BOOL _visible;
@@ -69,48 +70,43 @@
     Controller *_controller;
     NSMutableArray* _deadTouches;
     BOOL _swapABXY;
+    
+    float BUTTON_CENTER_X;
+    float BUTTON_CENTER_Y;
+    float D_PAD_CENTER_X;
+    float D_PAD_CENTER_Y;
+    float STICK_INNER_SIZE;
+    float STICK_OUTER_SIZE;
+    float LS_CENTER_X;
+    float LS_CENTER_Y;
+    float RS_CENTER_X;
+    float RS_CENTER_Y;
+    float START_X;
+    float START_Y;
+    float SELECT_X;
+    float SELECT_Y;
+    float R1_X;
+    float R1_Y;
+    float R2_X;
+    float R2_Y;
+    float R3_X;
+    float R3_Y;
+    float L1_X;
+    float L1_Y;
+    float L2_X;
+    float L2_Y;
+    float L3_X;
+    float L3_Y;
 }
 
 static const float EDGE_WIDTH = .05;
 
 //static const float BUTTON_SIZE = 50;
 static const float BUTTON_DIST = 20;
-static float BUTTON_CENTER_X;
-static float BUTTON_CENTER_Y;
-
 static const float D_PAD_DIST = 10;
-static float D_PAD_CENTER_X;
-static float D_PAD_CENTER_Y;
-
 static const float DEAD_ZONE_PADDING = 15;
-
 static const double STICK_CLICK_RATE = 100;
 static const float STICK_DEAD_ZONE = .1;
-static float STICK_INNER_SIZE;
-static float STICK_OUTER_SIZE;
-static float LS_CENTER_X;
-static float LS_CENTER_Y;
-static float RS_CENTER_X;
-static float RS_CENTER_Y;
-
-static float START_X;
-static float START_Y;
-
-static float SELECT_X;
-static float SELECT_Y;
-
-static float R1_X;
-static float R1_Y;
-static float R2_X;
-static float R2_Y;
-static float R3_X;
-static float R3_Y;
-static float L1_X;
-static float L1_Y;
-static float L2_X;
-static float L2_Y;
-static float L3_X;
-static float L3_Y;
 
 - (id) initWithView:(UIView*)view controllerSup:(ControllerSupport*)controllerSupport streamConfig:(StreamConfiguration*)streamConfig {
     self = [self init];
@@ -119,20 +115,9 @@ static float L3_Y;
     _controller = [controllerSupport getOscController];
     _deadTouches = [[NSMutableArray alloc] init];
     _swapABXY = streamConfig.swapABXYButtons;
+    _activeVerticalDivisionRect = CGRectNull;
     
-    _iPad = ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad);
-    _controlArea = CGRectMake(0, 0, _view.frame.size.width, _view.frame.size.height);
-    if (_iPad)
-    {
-        // Cut down the control area on an iPad so the controls are more reachable
-        _controlArea.size.height = _view.frame.size.height / 2.0;
-        _controlArea.origin.y = _view.frame.size.height - _controlArea.size.height;
-    }
-    else
-    {
-        _controlArea.origin.x = _controlArea.size.width * EDGE_WIDTH;
-        _controlArea.size.width -= _controlArea.origin.x * 2;
-    }
+    [self updateControlArea];
     
     _aButton = [CALayer layer];
     _bButton = [CALayer layer];
@@ -158,9 +143,142 @@ static float L3_Y;
     return self;
 }
 
+- (CGRect) activeDivisionRegionRect {
+#if !TARGET_OS_TV && defined(__IPHONE_27_1)
+    if (@available(iOS 27.1, *)) {
+        NSArray<UIViewReservedRegion *> *regions = [_view reservedRegionsOfKind:[UIViewReservedRegionKind divisionRegionKind]];
+        for (UIViewReservedRegion *region in regions) {
+            if (region.isActive && !CGRectIsEmpty(region.frame)) {
+                return region.frame;
+            }
+        }
+    }
+#endif
+    return CGRectNull;
+}
+
+- (void) updateControlArea {
+    CGRect bounds = _view.bounds;
+    UIEdgeInsets safeInsets = UIEdgeInsetsZero;
+    if (@available(iOS 11.0, *)) {
+        safeInsets = _view.safeAreaInsets;
+    }
+
+    BOOL isPad = ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad);
+    BOOL isRegularCanvas = (_view.traitCollection.horizontalSizeClass == UIUserInterfaceSizeClassRegular &&
+                            _view.traitCollection.verticalSizeClass == UIUserInterfaceSizeClassRegular);
+    BOOL isLargeDisplay = (MIN(bounds.size.width, bounds.size.height) >= 500.0 &&
+                           MAX(bounds.size.width, bounds.size.height) >= 700.0);
+    _useLargeLayout = isPad || isRegularCanvas || isLargeDisplay;
+    _activeVerticalDivisionRect = CGRectNull;
+
+    if (_useLargeLayout) {
+        // Cut down the control area on large displays (iPad / unfolded iPhone Duo)
+        // so the controls stay comfortably reachable.
+        CGFloat usableHeight = MAX(0.0, bounds.size.height - safeInsets.bottom);
+        CGFloat controlHeight = usableHeight / 2.0;
+        _controlArea = CGRectMake(safeInsets.left,
+                                  usableHeight - controlHeight,
+                                  MAX(0.0, bounds.size.width - safeInsets.left - safeInsets.right),
+                                  controlHeight);
+    }
+    else {
+        CGFloat sideMargin = MAX(bounds.size.width * EDGE_WIDTH, MAX(safeInsets.left, safeInsets.right));
+        _controlArea = CGRectMake(sideMargin,
+                                  safeInsets.top,
+                                  MAX(0.0, bounds.size.width - sideMargin * 2.0),
+                                  MAX(0.0, bounds.size.height - safeInsets.top - safeInsets.bottom));
+    }
+
+    // Keep on-screen controls clear of an active fold crease on foldable displays.
+    CGRect divisionRect = [self activeDivisionRegionRect];
+    if (!CGRectIsNull(divisionRect)) {
+        if (divisionRect.size.width >= divisionRect.size.height) {
+            // Horizontal fold (e.g. tabletop / clamshell posture): keep controls on the lower half
+            CGFloat lowerTop = CGRectGetMaxY(divisionRect);
+            CGFloat lowerBottom = bounds.size.height - safeInsets.bottom;
+            CGFloat lowerHeight = lowerBottom - lowerTop;
+            if (lowerHeight >= 160.0) {
+                _controlArea.origin.y = lowerTop;
+                _controlArea.size.height = lowerHeight;
+            }
+        }
+        else {
+            // Vertical fold (e.g. book posture): clamp left/right clusters clear of the crease
+            _activeVerticalDivisionRect = divisionRect;
+        }
+    }
+}
+
+- (void) avoidVerticalDivisionIfNeeded {
+    if (CGRectIsNull(_activeVerticalDivisionRect)) {
+        return;
+    }
+
+    const CGFloat creasePadding = 8.0;
+    CGFloat leftMaxEdge = CGRectGetMinX(_activeVerticalDivisionRect) - creasePadding;
+    CGFloat rightMinEdge = CGRectGetMaxX(_activeVerticalDivisionRect) + creasePadding;
+    CGFloat areaMinX = CGRectGetMinX(_controlArea);
+    CGFloat areaMaxX = CGRectGetMaxX(_controlArea);
+
+    UIImage *stickOuter = [UIImage imageNamed:@"StickOuter"];
+    CGFloat stickHalf = (stickOuter ? stickOuter.size.width : 100.0) / 2.0;
+    UIImage *aBtn = [UIImage imageNamed:@"AButton"];
+    CGFloat faceClusterHalf = BUTTON_DIST + (aBtn ? aBtn.size.width : 40.0);
+    UIImage *rightBtn = [UIImage imageNamed:@"RightButton"];
+    CGFloat dpadClusterHalf = D_PAD_DIST + (rightBtn ? rightBtn.size.width : 40.0);
+    UIImage *smallBtn = [UIImage imageNamed:@"StartButton"];
+    CGFloat smallHalf = (smallBtn ? smallBtn.size.width : 40.0) / 2.0;
+
+    if (D_PAD_CENTER_X + dpadClusterHalf > leftMaxEdge) {
+        D_PAD_CENTER_X = MAX(areaMinX + dpadClusterHalf, leftMaxEdge - dpadClusterHalf);
+    }
+    if (LS_CENTER_X + stickHalf > leftMaxEdge) {
+        LS_CENTER_X = MAX(areaMinX + stickHalf, leftMaxEdge - stickHalf);
+    }
+    if (L1_X + smallHalf > leftMaxEdge) {
+        L1_X = MAX(areaMinX + smallHalf, leftMaxEdge - smallHalf);
+    }
+    if (L2_X + smallHalf > leftMaxEdge) {
+        L2_X = MAX(areaMinX + smallHalf, leftMaxEdge - smallHalf);
+    }
+    if (L3_X + smallHalf > leftMaxEdge) {
+        L3_X = MAX(areaMinX + smallHalf, leftMaxEdge - smallHalf);
+    }
+    if (SELECT_X + smallHalf > leftMaxEdge) {
+        SELECT_X = MAX(areaMinX + smallHalf, leftMaxEdge - smallHalf);
+    }
+
+    if (BUTTON_CENTER_X - faceClusterHalf < rightMinEdge) {
+        BUTTON_CENTER_X = MIN(areaMaxX - faceClusterHalf, rightMinEdge + faceClusterHalf);
+    }
+    if (RS_CENTER_X - stickHalf < rightMinEdge) {
+        RS_CENTER_X = MIN(areaMaxX - stickHalf, rightMinEdge + stickHalf);
+    }
+    if (R1_X - smallHalf < rightMinEdge) {
+        R1_X = MIN(areaMaxX - smallHalf, rightMinEdge + smallHalf);
+    }
+    if (R2_X - smallHalf < rightMinEdge) {
+        R2_X = MIN(areaMaxX - smallHalf, rightMinEdge + smallHalf);
+    }
+    if (R3_X - smallHalf < rightMinEdge) {
+        R3_X = MIN(areaMaxX - smallHalf, rightMinEdge + smallHalf);
+    }
+    if (START_X - smallHalf < rightMinEdge) {
+        START_X = MIN(areaMaxX - smallHalf, rightMinEdge + smallHalf);
+    }
+}
+
+- (void) updateLayout {
+    [self updateControlArea];
+    if (_visible) {
+        [self updateControls];
+    }
+}
+
 - (void) show {
     _visible = YES;
-        
+    [self updateControlArea];
     [self updateControls];
 }
 
@@ -179,6 +297,8 @@ static float L3_Y;
 }
 
 - (void) updateControls {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
     switch (_level) {
         case OnScreenControlsLevelOff:
             [self hideButtons];
@@ -247,6 +367,7 @@ static float L3_Y;
             Log(LOG_W, @"Unknown on-screen controls level: %d", (int)_level);
             break;
     }
+    [CATransaction commit];
 }
 
 // For GCExtendedGamepad controls we move start, select, L3, and R3 to the button
@@ -262,7 +383,7 @@ static float L3_Y;
     L3_Y = _controlArea.size.height * .85 + _controlArea.origin.y;
     R3_Y = _controlArea.size.height * .85 + _controlArea.origin.y;
     
-    if (_iPad) {
+    if (_useLargeLayout) {
         L3_X = _controlArea.size.width * .15 + _controlArea.origin.x;
         R3_X = _controlArea.size.width * .85 + _controlArea.origin.x;
     }
@@ -270,6 +391,7 @@ static float L3_Y;
         L3_X = _controlArea.size.width * .25 + _controlArea.origin.x;
         R3_X = _controlArea.size.width * .75 + _controlArea.origin.x;
     }
+    [self avoidVerticalDivisionIfNeeded];
 }
 
 // For GCGamepad controls we move triggers, start, and select
@@ -289,11 +411,12 @@ static float L3_Y;
     SELECT_X = _controlArea.size.width * .05 + _controlArea.origin.x;
     SELECT_Y = _controlArea.size.height * .95 + _controlArea.origin.y;
     
-    if (_iPad) {
-        // The analog sticks are kept closer to the sides on iPad
+    if (_useLargeLayout) {
+        // The analog sticks are kept closer to the sides on large displays
         LS_CENTER_X = _controlArea.size.width * .15 + _controlArea.origin.x;
         RS_CENTER_X = _controlArea.size.width * .85 + _controlArea.origin.x;
     }
+    [self avoidVerticalDivisionIfNeeded];
 }
 
 // For simple controls we move the triggers and buttons to the bottom
@@ -310,8 +433,8 @@ static float L3_Y;
     R2_Y = _controlArea.size.height * .9 + _controlArea.origin.y;
     R2_X = _controlArea.size.width * .9 + _controlArea.origin.x;
     
-    if (_iPad) {
-        // Lower the D-pad and buttons on iPad
+    if (_useLargeLayout) {
+        // Lower the D-pad and buttons on large displays
         D_PAD_CENTER_Y = _controlArea.size.height * .75 + _controlArea.origin.y;
         BUTTON_CENTER_Y = _controlArea.size.height * .75 + _controlArea.origin.y;
         
@@ -323,6 +446,7 @@ static float L3_Y;
         SELECT_X = _controlArea.size.width * .4 + _controlArea.origin.x;
         START_X = _controlArea.size.width * .6 + _controlArea.origin.x;
     }
+    [self avoidVerticalDivisionIfNeeded];
 }
 
 - (void) setupComplexControls
@@ -332,9 +456,9 @@ static float L3_Y;
     BUTTON_CENTER_X = _controlArea.size.width * .9 + _controlArea.origin.x;
     BUTTON_CENTER_Y = _controlArea.size.height * .60 + _controlArea.origin.y;
     
-    if (_iPad)
+    if (_useLargeLayout)
     {
-        // The analog sticks are kept closer to the sides on iPad
+        // The analog sticks are kept closer to the sides on large displays
         LS_CENTER_X = _controlArea.size.width * .22 + _controlArea.origin.x;
         LS_CENTER_Y = _controlArea.size.height * .80 + _controlArea.origin.y;
         RS_CENTER_X = _controlArea.size.width * .77 + _controlArea.origin.x;
@@ -358,8 +482,8 @@ static float L3_Y;
     R1_Y = _controlArea.size.height * .27 + _controlArea.origin.y;
     R2_Y = _controlArea.size.height * .1 + _controlArea.origin.y;
     
-    if (_iPad) {
-        // Move L/R buttons closer to the side on iPad
+    if (_useLargeLayout) {
+        // Move L/R buttons closer to the side on large displays
         L1_X = _controlArea.size.width * .05 + _controlArea.origin.x;
         L2_X = _controlArea.size.width * .05 + _controlArea.origin.x;
         R1_X = _controlArea.size.width * .95 + _controlArea.origin.x;
@@ -371,6 +495,7 @@ static float L3_Y;
         R1_X = _controlArea.size.width * .9 + _controlArea.origin.x;
         R2_X = _controlArea.size.width * .9 + _controlArea.origin.x;
     }
+    [self avoidVerticalDivisionIfNeeded];
 }
 
 - (void) drawButtons {
@@ -474,28 +599,42 @@ static float L3_Y;
 - (void) drawSticks {
     // create left analog stick
     UIImage* leftStickBgImage = [UIImage imageNamed:@"StickOuter"];
+    UIImage* leftStickImage = [UIImage imageNamed:@"StickInner"];
+    STICK_INNER_SIZE = leftStickImage.size.width;
+    STICK_OUTER_SIZE = leftStickBgImage.size.width;
+
     _leftStickBackground.frame = CGRectMake(LS_CENTER_X - leftStickBgImage.size.width / 2, LS_CENTER_Y - leftStickBgImage.size.height / 2, leftStickBgImage.size.width, leftStickBgImage.size.height);
     _leftStickBackground.contents = (id) leftStickBgImage.CGImage;
     [_view.layer addSublayer:_leftStickBackground];
     
-    UIImage* leftStickImage = [UIImage imageNamed:@"StickInner"];
-    _leftStick.frame = CGRectMake(LS_CENTER_X - leftStickImage.size.width / 2, LS_CENTER_Y - leftStickImage.size.height / 2, leftStickImage.size.width, leftStickImage.size.height);
+    float lsX = LS_CENTER_X;
+    float lsY = LS_CENTER_Y;
+    if (_lsTouch != nil) {
+        CGPoint touchLoc = [_lsTouch locationInView:_view];
+        lsX = MIN(MAX(touchLoc.x, LS_CENTER_X - STICK_OUTER_SIZE / 2), LS_CENTER_X + STICK_OUTER_SIZE / 2);
+        lsY = MIN(MAX(touchLoc.y, LS_CENTER_Y - STICK_OUTER_SIZE / 2), LS_CENTER_Y + STICK_OUTER_SIZE / 2);
+    }
+    _leftStick.frame = CGRectMake(lsX - leftStickImage.size.width / 2, lsY - leftStickImage.size.height / 2, leftStickImage.size.width, leftStickImage.size.height);
     _leftStick.contents = (id) leftStickImage.CGImage;
     [_view.layer addSublayer:_leftStick];
     
     // create right analog stick
     UIImage* rightStickBgImage = [UIImage imageNamed:@"StickOuter"];
+    UIImage* rightStickImage = [UIImage imageNamed:@"StickInner"];
     _rightStickBackground.frame = CGRectMake(RS_CENTER_X - rightStickBgImage.size.width / 2, RS_CENTER_Y - rightStickBgImage.size.height / 2, rightStickBgImage.size.width, rightStickBgImage.size.height);
     _rightStickBackground.contents = (id) rightStickBgImage.CGImage;
     [_view.layer addSublayer:_rightStickBackground];
     
-    UIImage* rightStickImage = [UIImage imageNamed:@"StickInner"];
-    _rightStick.frame = CGRectMake(RS_CENTER_X - rightStickImage.size.width / 2, RS_CENTER_Y - rightStickImage.size.height / 2, rightStickImage.size.width, rightStickImage.size.height);
+    float rsX = RS_CENTER_X;
+    float rsY = RS_CENTER_Y;
+    if (_rsTouch != nil) {
+        CGPoint touchLoc = [_rsTouch locationInView:_view];
+        rsX = MIN(MAX(touchLoc.x, RS_CENTER_X - STICK_OUTER_SIZE / 2), RS_CENTER_X + STICK_OUTER_SIZE / 2);
+        rsY = MIN(MAX(touchLoc.y, RS_CENTER_Y - STICK_OUTER_SIZE / 2), RS_CENTER_Y + STICK_OUTER_SIZE / 2);
+    }
+    _rightStick.frame = CGRectMake(rsX - rightStickImage.size.width / 2, rsY - rightStickImage.size.height / 2, rightStickImage.size.width, rightStickImage.size.height);
     _rightStick.contents = (id) rightStickImage.CGImage;
     [_view.layer addSublayer:_rightStick];
-    
-    STICK_INNER_SIZE = rightStickImage.size.width;
-    STICK_OUTER_SIZE = rightStickBgImage.size.width;
 }
 
 - (void) drawL3R3 {
@@ -504,6 +643,7 @@ static float L3_Y;
     _l3Button.contents = (id) l3ButtonImage.CGImage;
     _l3Button.cornerRadius = l3ButtonImage.size.width / 2;
     _l3Button.borderColor = [UIColor colorWithRed:15.f/255 green:160.f/255 blue:40.f/255 alpha:1.f].CGColor;
+    _l3Button.borderWidth = l3Set ? 2.0f : 0.0f;
     [_view.layer addSublayer:_l3Button];
     
     UIImage* r3ButtonImage = [UIImage imageNamed:@"R3"];
@@ -511,6 +651,7 @@ static float L3_Y;
     _r3Button.contents = (id) r3ButtonImage.CGImage;
     _r3Button.cornerRadius = r3ButtonImage.size.width / 2;
     _r3Button.borderColor = [UIColor colorWithRed:15.f/255 green:160.f/255 blue:40.f/255 alpha:1.f].CGColor;
+    _r3Button.borderWidth = r3Set ? 2.0f : 0.0f;
     [_view.layer addSublayer:_r3Button];
 }
 
@@ -891,70 +1032,70 @@ static float L3_Y;
 
 - (BOOL) isDpadDeadZone:(UITouch*) touch {
     return [self isDeadZone:touch
-                     startX:_view.frame.origin.x
+                     startX:_view.bounds.origin.x
                      startY:_upButton.frame.origin.y
                        endX:_rightButton.frame.origin.x + _rightButton.frame.size.width
-                       endY:_view.frame.origin.y + _view.frame.size.height];
+                       endY:_view.bounds.origin.y + _view.bounds.size.height];
 }
 
 - (BOOL) isAbxyDeadZone:(UITouch*) touch {
     return [self isDeadZone:touch
                      startX:_xButton.frame.origin.x
                      startY:_yButton.frame.origin.y
-                       endX:_view.frame.origin.x + _view.frame.size.width
-                       endY:_view.frame.origin.y + _view.frame.size.height];
+                       endX:_view.bounds.origin.x + _view.bounds.size.width
+                       endY:_view.bounds.origin.y + _view.bounds.size.height];
 }
 
 - (BOOL) isBumperDeadZone:(UITouch*) touch {
     return [self isDeadZone:touch
-                     startX:_view.frame.origin.x
+                     startX:_view.bounds.origin.x
                      startY:_l2Button.frame.origin.y + _l2Button.frame.size.height
                        endX:_l1Button.frame.origin.x + _l1Button.frame.size.width
                        endY:_upButton.frame.origin.y]
     || [self isDeadZone:touch
                  startX:_r2Button.frame.origin.x
                  startY:_r2Button.frame.origin.y + _r2Button.frame.size.height
-                   endX:_view.frame.origin.x + _view.frame.size.width
+                   endX:_view.bounds.origin.x + _view.bounds.size.width
                    endY:_yButton.frame.origin.y];
 }
 
 - (BOOL) isTriggerDeadZone:(UITouch*) touch {
     return [self isDeadZone:touch
-                     startX:_view.frame.origin.x
+                     startX:_view.bounds.origin.x
                      startY:_l2Button.frame.origin.y
                        endX:_l2Button.frame.origin.x + _l2Button.frame.size.width
-                       endY:_view.frame.origin.y + _view.frame.size.height]
+                       endY:_view.bounds.origin.y + _view.bounds.size.height]
     || [self isDeadZone:touch
                  startX:_r2Button.frame.origin.x
                  startY:_r2Button.frame.origin.y
-                   endX:_view.frame.origin.x + _view.frame.size.width
-                   endY:_view.frame.origin.y + _view.frame.size.height];
+                   endX:_view.bounds.origin.x + _view.bounds.size.width
+                   endY:_view.bounds.origin.y + _view.bounds.size.height];
 }
 
 - (BOOL) isL3R3DeadZone:(UITouch*) touch {
     return [self isDeadZone:touch
-                     startX:_view.frame.origin.x
+                     startX:_view.bounds.origin.x
                      startY:_l3Button.frame.origin.y
-                       endX:_view.frame.origin.x
-                       endY:_view.frame.origin.y + _view.frame.size.height]
+                       endX:_l3Button.frame.origin.x + _l3Button.frame.size.width
+                       endY:_view.bounds.origin.y + _view.bounds.size.height]
     || [self isDeadZone:touch
                  startX:_r3Button.frame.origin.x
                  startY:_r3Button.frame.origin.y
-                   endX:_view.frame.origin.x + _view.frame.size.width
-                   endY:_view.frame.origin.y + _view.frame.size.height];
+                   endX:_view.bounds.origin.x + _view.bounds.size.width
+                   endY:_view.bounds.origin.y + _view.bounds.size.height];
 }
 
 - (BOOL) isStartSelectDeadZone:(UITouch*) touch {
     return [self isDeadZone:touch
                      startX:_startButton.frame.origin.x
                      startY:_startButton.frame.origin.y
-                       endX:_view.frame.origin.x + _view.frame.size.width
-                       endY:_view.frame.origin.y + _view.frame.size.height]
+                       endX:_view.bounds.origin.x + _view.bounds.size.width
+                       endY:_view.bounds.origin.y + _view.bounds.size.height]
     || [self isDeadZone:touch
-                 startX:_view.frame.origin.x
+                 startX:_view.bounds.origin.x
                  startY:_selectButton.frame.origin.y
                    endX:_selectButton.frame.origin.x + _selectButton.frame.size.width
-                   endY:_view.frame.origin.y + _view.frame.size.height];
+                   endY:_view.bounds.origin.y + _view.bounds.size.height];
 }
 
 - (BOOL) isStickDeadZone:(UITouch*) touch {
@@ -962,12 +1103,12 @@ static float L3_Y;
                      startX:_leftStickBackground.frame.origin.x - 15
                      startY:_leftStickBackground.frame.origin.y - 15
                        endX:_leftStickBackground.frame.origin.x + _leftStickBackground.frame.size.width + 15
-                       endY:_view.frame.origin.y + _view.frame.size.height]
+                       endY:_view.bounds.origin.y + _view.bounds.size.height]
     || [self isDeadZone:touch
                  startX:_rightStickBackground.frame.origin.x - 15
                  startY:_rightStickBackground.frame.origin.y - 15
                    endX:_rightStickBackground.frame.origin.x + _rightStickBackground.frame.size.width + 15
-                   endY:_view.frame.origin.y + _view.frame.size.height];
+                   endY:_view.bounds.origin.y + _view.bounds.size.height];
 }
 
 - (BOOL) isDeadZone:(UITouch*) touch startX:(float)deadZoneStartX startY:(float)deadZoneStartY endX:(float)deadZoneEndX endY:(float)deadZoneEndY {
