@@ -34,16 +34,13 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
     CMVideoFormatDescriptionRef formatDesc;
     
     CADisplayLink* _displayLink;
+    __weak UIScreen* _displayLinkScreen;
+    BOOL _running;
     BOOL framePacing;
 }
 
-- (void)reinitializeDisplayLayer
+- (void)layoutDisplayLayer
 {
-    CALayer *oldLayer = displayLayer;
-    
-    displayLayer = [[AVSampleBufferDisplayLayer alloc] init];
-    displayLayer.backgroundColor = [UIColor blackColor].CGColor;
-    
     // Ensure the AVSampleBufferDisplayLayer is sized to preserve the aspect ratio
     // of the video stream. We used to use AVLayerVideoGravityResizeAspect, but that
     // respects the PAR encoded in the SPS which causes our computed video-relative
@@ -57,6 +54,28 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
     }
     displayLayer.position = CGPointMake(CGRectGetMidX(_view.bounds), CGRectGetMidY(_view.bounds));
     displayLayer.bounds = CGRectMake(0, 0, videoSize.width, videoSize.height);
+}
+
+- (void)updateDisplayLayerLayout
+{
+    if (displayLayer == nil) {
+        return;
+    }
+    
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [self layoutDisplayLayer];
+    [CATransaction commit];
+}
+
+- (void)reinitializeDisplayLayer
+{
+    CALayer *oldLayer = displayLayer;
+    
+    displayLayer = [[AVSampleBufferDisplayLayer alloc] init];
+    displayLayer.backgroundColor = [UIColor blackColor].CGColor;
+    
+    [self layoutDisplayLayer];
     displayLayer.videoGravity = AVLayerVideoGravityResize;
 
     // Hide the layer until we get an IDR frame. This ensures we
@@ -99,9 +118,24 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
     self->frameRate = frameRate;
 }
 
-- (void)start
+- (void)startDisplayLinkOnMainThread
 {
-    _displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(displayLinkCallback:)];
+    if (!_running) {
+        return;
+    }
+    
+    [_displayLink invalidate];
+    _displayLink = nil;
+    
+    UIScreen *screen = _view.window.screen;
+    if (screen != nil) {
+        _displayLink = [screen displayLinkWithTarget:self selector:@selector(displayLinkCallback:)];
+    }
+    else {
+        _displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(displayLinkCallback:)];
+    }
+    _displayLinkScreen = screen;
+    
     if (@available(iOS 15.0, tvOS 15.0, *)) {
         _displayLink.preferredFrameRateRange = CAFrameRateRangeMake(self->frameRate, self->frameRate, self->frameRate);
     }
@@ -109,6 +143,33 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
         _displayLink.preferredFramesPerSecond = self->frameRate;
     }
     [_displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSDefaultRunLoopMode];
+}
+
+- (void)stopDisplayLinkOnMainThread
+{
+    [_displayLink invalidate];
+    _displayLink = nil;
+    _displayLinkScreen = nil;
+}
+
+- (void)updateDisplayLinkForCurrentScreen
+{
+    if (!_running) {
+        return;
+    }
+    
+    UIScreen *currentScreen = _view.window.screen;
+    if (currentScreen != nil && currentScreen != _displayLinkScreen) {
+        [self startDisplayLinkOnMainThread];
+    }
+}
+
+- (void)start
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self->_running = YES;
+        [self startDisplayLinkOnMainThread];
+    });
 }
 
 // TODO: Refactor this
@@ -124,7 +185,8 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
         
         if (framePacing) {
             // Calculate the actual display refresh rate
-            double displayRefreshRate = 1 / (_displayLink.targetTimestamp - _displayLink.timestamp);
+            CFTimeInterval frameDuration = _displayLink.targetTimestamp - _displayLink.timestamp;
+            double displayRefreshRate = frameDuration > 0 ? (1.0 / frameDuration) : 0.0;
             
             // Only pace frames if the display refresh rate is >= 90% of our stream frame rate.
             // Battery saver, accessibility settings, or device thermals can cause the actual
@@ -142,7 +204,10 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
 
 - (void)stop
 {
-    [_displayLink invalidate];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self->_running = NO;
+        [self stopDisplayLinkOnMainThread];
+    });
 }
 
 #define NALU_START_PREFIX_SIZE 3

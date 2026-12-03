@@ -52,6 +52,7 @@
     FrontViewPosition currentPosition;
     NSArray* _sortedAppList;
     NSCache* _boxArtCache;
+    CGSize _lastLayoutSize;
     bool _background;
 #if TARGET_OS_TV
     UITapGestureRecognizer* _menuRecognizer;
@@ -119,12 +120,18 @@ static NSMutableSet* hostList;
 - (void)disableUpButton {
 #if !TARGET_OS_TV
     [self->_upButton setTitle:nil];
+    if (@available(iOS 16.0, *)) {
+        self->_upButton.hidden = YES;
+    }
 #endif
 }
 
 - (void)enableUpButton {
 #if !TARGET_OS_TV
     [self->_upButton setTitle:@"Select New Host"];
+    if (@available(iOS 16.0, *)) {
+        self->_upButton.hidden = NO;
+    }
 #endif
 }
 
@@ -909,6 +916,42 @@ static NSMutableSet* hostList;
         if (self.view.safeAreaInsets.left >= 20 || self.view.safeAreaInsets.right >= 20) {
             view.contentInset = UIEdgeInsetsMake(0, 20, 0, 20);
         }
+        else {
+            view.contentInset = UIEdgeInsetsZero;
+        }
+    }
+}
+
+- (void)layoutHostScrollView {
+    if (hostScrollView == nil) {
+        return;
+    }
+
+    CGFloat topY = CGRectGetMaxY(self.navigationController.navigationBar.frame);
+    CGRect targetFrame = CGRectMake(0, topY, self.view.bounds.size.width, self.view.bounds.size.height / 2);
+    if (CGRectEqualToRect(hostScrollView.frame, targetFrame)) {
+        return;
+    }
+
+    hostScrollView.frame = targetFrame;
+    CGFloat centerY = hostScrollView.bounds.size.height / 2;
+    for (UIView *subview in hostScrollView.subviews) {
+        if ([subview isKindOfClass:[UIComputerView class]]) {
+            subview.center = CGPointMake(subview.center.x, centerY);
+        }
+    }
+    hostScrollView.contentSize = CGSizeMake(hostScrollView.contentSize.width, hostScrollView.bounds.size.height);
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+
+    [self layoutHostScrollView];
+
+    CGSize currentSize = self.view.bounds.size;
+    if (!CGSizeEqualToSize(currentSize, _lastLayoutSize)) {
+        _lastLayoutSize = currentSize;
+        [self.collectionView.collectionViewLayout invalidateLayout];
     }
 }
 
@@ -943,6 +986,9 @@ static NSMutableSet* hostList;
     // Disable bounce-back on reveal VC otherwise the settings will snap closed
     // if the user drags all the way off the screen opposite the settings pane.
     self.revealViewController.bounceBackOnOverdraw = NO;
+    
+    // Fill the top safe-area region above the navigation bar on displays with a top reserved area
+    self.navigationController.view.backgroundColor = self.navigationController.navigationBar.barTintColor;
 #else
     // The settings button will direct the user into the Settings app on tvOS
     [_settingsButton setTarget:self];

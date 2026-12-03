@@ -72,6 +72,11 @@ static UIImage* noImage;
     // but we want it unrasterized for tvOS where it must be scaled.
     self.layer.shouldRasterize = YES;
     self.layer.rasterizationScale = [UIScreen mainScreen].scale;
+#if defined(__IPHONE_17_0)
+    if (@available(iOS 17.0, *)) {
+        [self registerForTraitChanges:@[[UITraitDisplayScale class]] withAction:@selector(updateRasterizationScale)];
+    }
+#endif
     
     if (@available(iOS 13.4.1, *)) {
         // Allow the button style to change when moused over
@@ -90,6 +95,25 @@ static UIImage* noImage;
         [self updateLoop];
     }
 }
+
+#if !TARGET_OS_TV
+- (void)updateRasterizationScale {
+    CGFloat scale = self.window.screen.scale;
+    if (scale <= 0) {
+        scale = self.traitCollection.displayScale;
+    }
+    if (scale > 0) {
+        self.layer.rasterizationScale = scale;
+    }
+}
+
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    if (self.window != nil) {
+        [self updateRasterizationScale];
+    }
+}
+#endif
 
 - (void) appClicked:(UIView *)view {
     [_callback appClicked:_app view:view];

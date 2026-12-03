@@ -16,6 +16,7 @@
 @implementation SettingsViewController {
     NSInteger _bitrate;
     NSInteger _lastSelectedResolutionIndex;
+    CGFloat _appliedSafeAreaOffset;
 }
 
 @dynamic overrideUserInterfaceStyle;
@@ -92,7 +93,7 @@ CGSize resolutionTable[RESOLUTION_TABLE_SIZE];
     }
     
     // Add a bit of padding so the view doesn't end right at the button of the display
-    self.scrollView.contentSize = CGSizeMake(self.scrollView.contentSize.width,
+    self.scrollView.contentSize = CGSizeMake(self.scrollView.bounds.size.width,
                                              highestViewY + 20);
 }
 
@@ -101,13 +102,17 @@ CGSize resolutionTable[RESOLUTION_TABLE_SIZE];
     [super viewSafeAreaInsetsDidChange];
     
     if (@available(iOS 11.0, *)) {
-        for (UIView* view in self.view.subviews) {
-            // HACK: The official safe area is much too large for our purposes
-            // so we'll just use the presence of any safe area to indicate we should
-            // pad by 20.
-            if (self.view.safeAreaInsets.left >= 20 || self.view.safeAreaInsets.right >= 20) {
-                view.frame = CGRectMake(view.frame.origin.x + 20, view.frame.origin.y, view.frame.size.width, view.frame.size.height);
+        // HACK: The official safe area is much too large for our purposes
+        // so we'll just use the presence of any safe area to indicate we should
+        // pad by 20. Track the applied offset so repeated display transitions
+        // (such as folding/unfolding iPhone Duo) don't shift subviews cumulatively.
+        CGFloat desiredOffset = (self.view.safeAreaInsets.left >= 20 || self.view.safeAreaInsets.right >= 20) ? 20.0 : 0.0;
+        CGFloat delta = desiredOffset - _appliedSafeAreaOffset;
+        if (delta != 0.0) {
+            for (UIView* view in self.view.subviews) {
+                view.frame = CGRectMake(view.frame.origin.x + delta, view.frame.origin.y, view.frame.size.width, view.frame.size.height);
             }
+            _appliedSafeAreaOffset = desiredOffset;
         }
     }
 }
