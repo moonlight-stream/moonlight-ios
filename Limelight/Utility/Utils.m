@@ -191,6 +191,45 @@ NSString *const deviceName = @"roth";
     }
 }
 
++ (CGRect) videoRectForBounds:(CGRect)bounds streamAspectRatio:(float)aspectRatio scalingMode:(VideoScalingMode)scalingMode {
+    CGFloat width = bounds.size.width;
+    CGFloat height = bounds.size.height;
+    if (width <= 0 || height <= 0 || aspectRatio <= 0) {
+        return bounds;
+    }
+
+    CGSize videoSize;
+    switch (scalingMode) {
+        case VIDEO_SCALING_MODE_FILL:
+            if (width > height * aspectRatio) {
+                videoSize = CGSizeMake(width, width / aspectRatio);
+            }
+            else {
+                videoSize = CGSizeMake(height * aspectRatio, height);
+            }
+            break;
+
+        case VIDEO_SCALING_MODE_STRETCH:
+            videoSize = CGSizeMake(width, height);
+            break;
+
+        case VIDEO_SCALING_MODE_FIT:
+        default:
+            if (width > height * aspectRatio) {
+                videoSize = CGSizeMake(height * aspectRatio, height);
+            }
+            else {
+                videoSize = CGSizeMake(width, width / aspectRatio);
+            }
+            break;
+    }
+
+    return CGRectMake(bounds.origin.x + (width - videoSize.width) / 2.0,
+                      bounds.origin.y + (height - videoSize.height) / 2.0,
+                      videoSize.width,
+                      videoSize.height);
+}
+
 @end
 
 @implementation NSString (NSStringWithTrim)

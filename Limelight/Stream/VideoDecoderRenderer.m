@@ -23,6 +23,7 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
     StreamView* _view;
     id<ConnectionCallbacks> _callbacks;
     float _streamAspectRatio;
+    VideoScalingMode _scalingMode;
     
     AVSampleBufferDisplayLayer* displayLayer;
     int videoFormat;
@@ -41,19 +42,15 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
 
 - (void)layoutDisplayLayer
 {
-    // Ensure the AVSampleBufferDisplayLayer is sized to preserve the aspect ratio
-    // of the video stream. We used to use AVLayerVideoGravityResizeAspect, but that
-    // respects the PAR encoded in the SPS which causes our computed video-relative
-    // touch location to be wrong in StreamView if the aspect ratio of the host
-    // desktop doesn't match the aspect ratio of the stream.
-    CGSize videoSize;
-    if (_view.bounds.size.width > _view.bounds.size.height * _streamAspectRatio) {
-        videoSize = CGSizeMake(_view.bounds.size.height * _streamAspectRatio, _view.bounds.size.height);
-    } else {
-        videoSize = CGSizeMake(_view.bounds.size.width, _view.bounds.size.width / _streamAspectRatio);
-    }
-    displayLayer.position = CGPointMake(CGRectGetMidX(_view.bounds), CGRectGetMidY(_view.bounds));
-    displayLayer.bounds = CGRectMake(0, 0, videoSize.width, videoSize.height);
+    // Size the AVSampleBufferDisplayLayer explicitly according to the configured
+    // scaling mode. We use AVLayerVideoGravityResize rather than ResizeAspect so
+    // SPS PAR metadata cannot disagree with the video rect StreamView computes
+    // for touch, stylus, and pointer mapping.
+    CGRect videoRect = [Utils videoRectForBounds:_view.bounds
+                               streamAspectRatio:_streamAspectRatio
+                                     scalingMode:_scalingMode];
+    displayLayer.position = CGPointMake(CGRectGetMidX(videoRect), CGRectGetMidY(videoRect));
+    displayLayer.bounds = CGRectMake(0, 0, videoRect.size.width, videoRect.size.height);
 }
 
 - (void)updateDisplayLayerLayout
@@ -96,13 +93,14 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
     }
 }
 
-- (id)initWithView:(StreamView*)view callbacks:(id<ConnectionCallbacks>)callbacks streamAspectRatio:(float)aspectRatio useFramePacing:(BOOL)useFramePacing
+- (id)initWithView:(StreamView*)view callbacks:(id<ConnectionCallbacks>)callbacks streamAspectRatio:(float)aspectRatio useFramePacing:(BOOL)useFramePacing scalingMode:(VideoScalingMode)scalingMode
 {
     self = [super init];
     
     _view = view;
     _callbacks = callbacks;
     _streamAspectRatio = aspectRatio;
+    _scalingMode = scalingMode;
     framePacing = useFramePacing;
     
     parameterSetBuffers = [[NSMutableArray alloc] init];

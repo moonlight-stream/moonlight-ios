@@ -20,6 +20,12 @@ typedef NS_ENUM(int, State) {
     StateOnline
 };
 
+typedef NS_ENUM(int32_t, VideoScalingMode) {
+    VIDEO_SCALING_MODE_FIT = 0,
+    VIDEO_SCALING_MODE_FILL = 1,
+    VIDEO_SCALING_MODE_STRETCH = 2,
+};
+
 FOUNDATION_EXPORT NSString *const deviceName;
 
 + (NSData*) randomBytes:(NSInteger)length;
@@ -31,6 +37,7 @@ FOUNDATION_EXPORT NSString *const deviceName;
 + (NSString*) addressPortStringToAddress:(NSString*)addressPort;
 + (unsigned short) addressPortStringToPort:(NSString*)addressPort;
 + (NSString*) addressAndPortToAddressPortString:(NSString*)address port:(unsigned short)port;
++ (CGRect) videoRectForBounds:(CGRect)bounds streamAspectRatio:(float)aspectRatio scalingMode:(VideoScalingMode)scalingMode;
 
 #if !TARGET_OS_TV
 + (void) launchUrl:(NSString*)urlString;

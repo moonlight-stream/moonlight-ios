@@ -6,6 +6,8 @@
 //  Copyright (c) 2014 Moonlight Stream. All rights reserved.
 //
 
+#import "Utils.h"
+
 @interface StreamConfiguration : NSObject
 
 @property NSString* host;
@@ -30,6 +32,7 @@
 @property int supportedVideoFormats;
 @property BOOL multiController;
 @property BOOL useFramePacing;
+@property VideoScalingMode videoScalingMode;
 @property NSData* serverCert;
 
 @end

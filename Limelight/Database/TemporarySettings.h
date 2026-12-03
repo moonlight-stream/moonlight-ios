@@ -7,6 +7,7 @@
 //
 
 #import "Settings+CoreDataClass.h"
+#import "Utils.h"
 
 typedef NS_ENUM(int32_t, ResolutionMode) {
     RESOLUTION_MODE_FIXED = 0,
@@ -41,6 +42,7 @@ typedef NS_ENUM(int32_t, ResolutionMode) {
 @property (nonatomic) BOOL btMouseSupport;
 @property (nonatomic) BOOL absoluteTouchMode;
 @property (nonatomic) BOOL statsOverlay;
+@property (nonatomic) VideoScalingMode videoScalingMode;
 
 - (id) initFromSettings:(Settings*)settings;
 

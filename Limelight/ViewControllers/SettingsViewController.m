@@ -332,6 +332,11 @@ static const int bitrateTable[] = {
     [self.touchModeSelector setSelectedSegmentIndex:currentSettings.absoluteTouchMode ? 1 : 0];
     [self.touchModeSelector addTarget:self action:@selector(touchModeChanged) forControlEvents:UIControlEventValueChanged];
     [self.statsOverlaySelector setSelectedSegmentIndex:currentSettings.statsOverlay ? 1 : 0];
+    NSInteger scalingIndex = currentSettings.videoScalingMode;
+    if (scalingIndex < 0 || scalingIndex >= self.videoScalingSelector.numberOfSegments) {
+        scalingIndex = VIDEO_SCALING_MODE_FIT;
+    }
+    [self.videoScalingSelector setSelectedSegmentIndex:scalingIndex];
     [self.btMouseSelector setSelectedSegmentIndex:currentSettings.btMouseSupport ? 1 : 0];
     [self.optimizeSettingsSelector setSelectedSegmentIndex:currentSettings.optimizeGames ? 1 : 0];
     [self.framePacingSelector setSelectedSegmentIndex:currentSettings.useFramePacing ? 1 : 0];
@@ -639,6 +644,7 @@ static const int bitrateTable[] = {
     BOOL absoluteTouchMode = [self.touchModeSelector selectedSegmentIndex] == 1;
     BOOL statsOverlay = [self.statsOverlaySelector selectedSegmentIndex] == 1;
     BOOL enableHdr = [self.hdrSelector selectedSegmentIndex] == 1;
+    VideoScalingMode videoScalingMode = (VideoScalingMode)[self.videoScalingSelector selectedSegmentIndex];
     [dataMan saveSettingsWithBitrate:_bitrate
                            framerate:framerate
                               height:height
@@ -655,7 +661,8 @@ static const int bitrateTable[] = {
                            enableHdr:enableHdr
                       btMouseSupport:btMouseSupport
                    absoluteTouchMode:absoluteTouchMode
-                        statsOverlay:statsOverlay];
+                        statsOverlay:statsOverlay
+                    videoScalingMode:videoScalingMode];
 }
 
 - (void)didReceiveMemoryWarning {
