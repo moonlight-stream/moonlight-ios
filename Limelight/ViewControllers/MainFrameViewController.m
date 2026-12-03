@@ -52,6 +52,7 @@
     FrontViewPosition currentPosition;
     NSArray* _sortedAppList;
     NSCache* _boxArtCache;
+    CGSize _lastLayoutSize;
     bool _background;
 #if TARGET_OS_TV
     UITapGestureRecognizer* _menuRecognizer;
@@ -119,12 +120,18 @@ static NSMutableSet* hostList;
 - (void)disableUpButton {
 #if !TARGET_OS_TV
     [self->_upButton setTitle:nil];
+    if (@available(iOS 16.0, *)) {
+        self->_upButton.hidden = YES;
+    }
 #endif
 }
 
 - (void)enableUpButton {
 #if !TARGET_OS_TV
     [self->_upButton setTitle:@"Select New Host"];
+    if (@available(iOS 16.0, *)) {
+        self->_upButton.hidden = NO;
+    }
 #endif
 }
 
@@ -436,7 +443,8 @@ static NSMutableSet* hostList;
 }
 
 - (UIViewController*) activeViewController {
-    UIViewController *topController = [UIApplication sharedApplication].keyWindow.rootViewController;
+    UIWindow *window = self.view.window ?: ((AppDelegate *)[UIApplication sharedApplication].delegate).window;
+    UIViewController *topController = window.rootViewController;
 
     while (topController.presentedViewController) {
         topController = topController.presentedViewController;
@@ -614,16 +622,17 @@ static NSMutableSet* hostList;
     
     _streamConfig.frameRate = [streamSettings.framerate intValue];
     if (@available(iOS 10.3, *)) {
+        UIScreen *activeScreen = self.view.window.screen ?: [UIScreen mainScreen];
         // Don't stream more FPS than the display can show
-        if (_streamConfig.frameRate > [UIScreen mainScreen].maximumFramesPerSecond) {
-            _streamConfig.frameRate = (int)[UIScreen mainScreen].maximumFramesPerSecond;
+        if (_streamConfig.frameRate > activeScreen.maximumFramesPerSecond) {
+            _streamConfig.frameRate = (int)activeScreen.maximumFramesPerSecond;
             Log(LOG_W, @"Clamping FPS to maximum refresh rate: %d", _streamConfig.frameRate);
         }
     }
     
+#if TARGET_OS_TV
     _streamConfig.height = [streamSettings.height intValue];
     _streamConfig.width = [streamSettings.width intValue];
-#if TARGET_OS_TV
     // Don't allow streaming 4K on the Apple TV HD
     struct utsname systemInfo;
     uname(&systemInfo);
@@ -632,12 +641,30 @@ static NSMutableSet* hostList;
         _streamConfig.width = 1920;
         _streamConfig.height = 1080;
     }
+#else
+    UIWindow *activeWindow = self.view.window ?: ((AppDelegate *)[UIApplication sharedApplication].delegate).window;
+    if (streamSettings.resolutionMode == RESOLUTION_MODE_SAFE_AREA) {
+        CGSize res = [Utils displayResolutionForWindow:activeWindow safeArea:YES];
+        _streamConfig.width = (int)res.width;
+        _streamConfig.height = (int)res.height;
+    }
+    else if (streamSettings.resolutionMode == RESOLUTION_MODE_FULL_SCREEN) {
+        CGSize res = [Utils displayResolutionForWindow:activeWindow safeArea:NO];
+        _streamConfig.width = (int)res.width;
+        _streamConfig.height = (int)res.height;
+    }
+    else {
+        CGSize res = [Utils makeEvenResolution:CGSizeMake([streamSettings.width intValue], [streamSettings.height intValue])];
+        _streamConfig.width = (int)res.width;
+        _streamConfig.height = (int)res.height;
+    }
 #endif
     
     _streamConfig.bitRate = [streamSettings.bitrate intValue];
     _streamConfig.optimizeGameSettings = streamSettings.optimizeGames;
     _streamConfig.playAudioOnPC = streamSettings.playAudioOnPC;
     _streamConfig.useFramePacing = streamSettings.useFramePacing;
+    _streamConfig.videoScalingMode = streamSettings.videoScalingMode;
     _streamConfig.swapABXYButtons = streamSettings.swapABXYButtons;
     
     // multiController must be set before calling getConnectedGamepadMask
@@ -908,6 +935,42 @@ static NSMutableSet* hostList;
         if (self.view.safeAreaInsets.left >= 20 || self.view.safeAreaInsets.right >= 20) {
             view.contentInset = UIEdgeInsetsMake(0, 20, 0, 20);
         }
+        else {
+            view.contentInset = UIEdgeInsetsZero;
+        }
+    }
+}
+
+- (void)layoutHostScrollView {
+    if (hostScrollView == nil) {
+        return;
+    }
+
+    CGFloat topY = CGRectGetMaxY(self.navigationController.navigationBar.frame);
+    CGRect targetFrame = CGRectMake(0, topY, self.view.bounds.size.width, self.view.bounds.size.height / 2);
+    if (CGRectEqualToRect(hostScrollView.frame, targetFrame)) {
+        return;
+    }
+
+    hostScrollView.frame = targetFrame;
+    CGFloat centerY = hostScrollView.bounds.size.height / 2;
+    for (UIView *subview in hostScrollView.subviews) {
+        if ([subview isKindOfClass:[UIComputerView class]]) {
+            subview.center = CGPointMake(subview.center.x, centerY);
+        }
+    }
+    hostScrollView.contentSize = CGSizeMake(hostScrollView.contentSize.width, hostScrollView.bounds.size.height);
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+
+    [self layoutHostScrollView];
+
+    CGSize currentSize = self.view.bounds.size;
+    if (!CGSizeEqualToSize(currentSize, _lastLayoutSize)) {
+        _lastLayoutSize = currentSize;
+        [self.collectionView.collectionViewLayout invalidateLayout];
     }
 }
 
@@ -942,6 +1005,9 @@ static NSMutableSet* hostList;
     // Disable bounce-back on reveal VC otherwise the settings will snap closed
     // if the user drags all the way off the screen opposite the settings pane.
     self.revealViewController.bounceBackOnOverdraw = NO;
+    
+    // Fill the top safe-area region above the navigation bar on displays with a top reserved area
+    self.navigationController.view.backgroundColor = self.navigationController.navigationBar.barTintColor;
 #else
     // The settings button will direct the user into the Settings app on tvOS
     [_settingsButton setTarget:self];

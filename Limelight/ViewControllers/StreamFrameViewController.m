@@ -45,6 +45,8 @@
     UIActivityIndicatorView *_spinner;
     StreamView *_streamView;
     UIScrollView *_scrollView;
+    CGSize _lastLayoutSize;
+    UIEdgeInsets _lastSafeAreaInsets;
     BOOL _userIsInteracting;
     CGSize _keyboardSize;
     
@@ -107,7 +109,9 @@
     _controllerSupport = [[ControllerSupport alloc] initWithConfig:self.streamConfig delegate:self];
     _inactivityTimer = nil;
     
-    _streamView = [[StreamView alloc] initWithFrame:self.view.frame];
+    _streamView = [[StreamView alloc] initWithFrame:self.view.bounds];
+    _streamView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _streamView.clipsToBounds = YES;
     [_streamView setupStreamView:_controllerSupport interactionDelegate:self config:self.streamConfig];
     
 #if TARGET_OS_TV
@@ -129,7 +133,7 @@
     [self.view addGestureRecognizer:_playPauseTapGestureRecognizer];
 
 #else
-    _exitSwipeRecognizer = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(edgeSwiped)];
+    _exitSwipeRecognizer = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(edgeSwiped:)];
     _exitSwipeRecognizer.edges = UIRectEdgeLeft;
     _exitSwipeRecognizer.delaysTouchesBegan = NO;
     _exitSwipeRecognizer.delaysTouchesEnded = NO;
@@ -188,7 +192,11 @@
     
     // Only enable scroll and zoom in absolute touch mode
     if (_settings.absoluteTouchMode) {
-        _scrollView = [[UIScrollView alloc] initWithFrame:self.view.frame];
+        _scrollView = [[UIScrollView alloc] initWithFrame:self.view.bounds];
+        _scrollView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        if (@available(iOS 11.0, tvOS 11.0, *)) {
+            _scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+        }
 #if !TARGET_OS_TV
         [_scrollView.panGestureRecognizer setMinimumNumberOfTouches:2];
 #endif
@@ -213,6 +221,69 @@
 
 - (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView {
     return _streamView;
+}
+
+- (void)layoutOverlayView {
+    if (_overlayView == nil || _overlayView.hidden) {
+        return;
+    }
+
+    UIEdgeInsets safeInsets = UIEdgeInsetsZero;
+    if (@available(iOS 11.0, tvOS 11.0, *)) {
+        safeInsets = self.view.safeAreaInsets;
+    }
+    CGFloat maxWidth = MAX(1.0, self.view.bounds.size.width - safeInsets.left - safeInsets.right);
+    [_overlayView setBounds:CGRectMake(0, 0, maxWidth, _overlayView.bounds.size.height)];
+    [_overlayView sizeToFit];
+    [_overlayView setCenter:CGPointMake(CGRectGetMidX(self.view.bounds),
+                                        safeInsets.top + _overlayView.frame.size.height / 2)];
+}
+
+- (void)layoutStreamSubviews {
+    CGSize size = self.view.bounds.size;
+    UIEdgeInsets safeInsets = UIEdgeInsetsZero;
+    if (@available(iOS 11.0, tvOS 11.0, *)) {
+        safeInsets = self.view.safeAreaInsets;
+    }
+
+    BOOL sizeChanged = !CGSizeEqualToSize(size, _lastLayoutSize);
+    BOOL insetsChanged = !UIEdgeInsetsEqualToEdgeInsets(safeInsets, _lastSafeAreaInsets);
+    if (!sizeChanged && !insetsChanged) {
+        return;
+    }
+    _lastLayoutSize = size;
+    _lastSafeAreaInsets = safeInsets;
+
+    if (_scrollView != nil) {
+        if (sizeChanged) {
+            [_scrollView setZoomScale:1.0f animated:NO];
+            _scrollView.frame = self.view.bounds;
+            _streamView.frame = _scrollView.bounds;
+            _scrollView.contentSize = _scrollView.bounds.size;
+        }
+    }
+    else {
+        _streamView.frame = self.view.bounds;
+    }
+
+    _stageLabel.center = CGPointMake(size.width / 2, size.height / 2);
+    _spinner.center = CGPointMake(size.width / 2, size.height / 2 - _stageLabel.frame.size.height - _spinner.frame.size.height);
+    CGFloat tipY = MIN(size.height * 0.9, size.height - safeInsets.bottom - _tipLabel.frame.size.height / 2 - 8.0);
+    _tipLabel.center = CGPointMake(size.width / 2, tipY);
+
+    [self layoutOverlayView];
+    [_streamMan updateRendererLayout];
+    [_streamView updateLayout];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    [self layoutStreamSubviews];
+}
+
+- (void)viewSafeAreaInsetsDidChange {
+    [super viewSafeAreaInsetsDidChange];
+    [self layoutStreamSubviews];
 }
 
 - (void)willMoveToParentViewController:(UIViewController *)parent {
@@ -288,17 +359,9 @@
     }
     
     if (text != nil) {
-        // We set our bounds to the maximum width in order to work around a bug where
-        // sizeToFit interacts badly with the UITextView's line breaks, causing the
-        // width to get smaller and smaller each time as more line breaks are inserted.
-        [_overlayView setBounds:CGRectMake(self.view.frame.origin.x,
-                                           _overlayView.frame.origin.y,
-                                           self.view.frame.size.width,
-                                           _overlayView.frame.size.height)];
         [_overlayView setText:text];
-        [_overlayView sizeToFit];
-        [_overlayView setCenter:CGPointMake(self.view.frame.size.width / 2, _overlayView.frame.size.height / 2)];
         [_overlayView setHidden:NO];
+        [self layoutOverlayView];
     }
     else {
         [_overlayView setHidden:YES];
@@ -361,11 +424,25 @@
     [self returnToMainFrame];
 }
 
-- (void)edgeSwiped {
+#if !TARGET_OS_TV
+- (void)edgeSwiped:(UIScreenEdgePanGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateEnded) {
+        return;
+    }
+
+    CGPoint translation = [gesture translationInView:self.view];
+    CGPoint velocity = [gesture velocityInView:self.view];
+    BOOL deliberateSwipe = (translation.x >= 100.0 || (velocity.x >= 500.0 && translation.x >= 50.0)) &&
+                           fabs(translation.x) > fabs(translation.y);
+    if (!deliberateSwipe) {
+        return;
+    }
+
     Log(LOG_I, @"User swiped to end stream");
     
     [self returnToMainFrame];
 }
+#endif
 
 - (void) connectionStarted {
     Log(LOG_I, @"Connection started");
@@ -477,7 +554,7 @@
         NSString* titleCase = [[[lowerCase substringToIndex:1] uppercaseString] stringByAppendingString:[lowerCase substringFromIndex:1]];
         [self->_stageLabel setText:titleCase];
         [self->_stageLabel sizeToFit];
-        self->_stageLabel.center = CGPointMake(self.view.frame.size.width / 2, self->_stageLabel.center.y);
+        self->_stageLabel.center = CGPointMake(CGRectGetMidX(self.view.bounds), self->_stageLabel.center.y);
     });
 }
 
@@ -587,7 +664,22 @@
 - (void) updatePreferredDisplayMode:(BOOL)streamActive {
 #if TARGET_OS_TV
     if (@available(tvOS 11.2, *)) {
-        UIWindow* window = [[[UIApplication sharedApplication] delegate] window];
+        UIWindow* window = self.view.window;
+        if (window == nil) {
+            window = [[[UIApplication sharedApplication] delegate] window];
+        }
+        if (window == nil) {
+            if (@available(tvOS 13.0, *)) {
+                for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+                    if ([scene isKindOfClass:[UIWindowScene class]]) {
+                        window = ((UIWindowScene *)scene).windows.firstObject;
+                        if (window != nil) {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
         AVDisplayManager* displayManager = [window avDisplayManager];
         
         // This logic comes from Kodi and MrMC

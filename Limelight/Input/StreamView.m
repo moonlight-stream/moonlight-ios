@@ -25,6 +25,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
     NSMutableSet* keysDown;
     
     float streamAspectRatio;
+    VideoScalingMode videoScalingMode;
     
     // iOS 13.4 mouse support
     NSInteger lastMouseButtonMask;
@@ -42,6 +43,9 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
     id<UserInteractionDelegate> interactionDelegate;
     NSTimer* interactionTimer;
     BOOL hasUserInteracted;
+#if !TARGET_OS_TV && defined(__IPHONE_27_1)
+    NSInteger lastHingeStatus;
+#endif
     
     NSDictionary<NSString *, NSNumber *> *dictCodes;
 }
@@ -51,6 +55,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
                   config:(StreamConfiguration*)streamConfig {
     self->interactionDelegate = interactionDelegate;
     self->streamAspectRatio = (float)streamConfig.width / (float)streamConfig.height;
+    self->videoScalingMode = streamConfig.videoScalingMode;
     
     TemporarySettings* settings = [[[DataManager alloc] init] getSettings];
     
@@ -115,6 +120,25 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
         [self addGestureRecognizer:stylusHoverRecognizer];
     }
 #endif
+
+#if defined(__IPHONE_27_1)
+    if (@available(iOS 27.1, *)) {
+        lastHingeStatus = UIHingeStatusUnknown;
+        __weak typeof(self) weakSelf = self;
+        UIHingeInteraction *hingeInteraction = [[UIHingeInteraction alloc] initWithUpdateHandler:^(UIHingeInteraction *interaction, UIHingeInteractionUpdate *update) {
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf == nil) {
+                return;
+            }
+            UIHingeStatus status = update.hinge != nil ? update.hinge.status : UIHingeStatusUnknown;
+            if (status != strongSelf->lastHingeStatus) {
+                strongSelf->lastHingeStatus = status;
+                [strongSelf updateLayout];
+            }
+        }];
+        [self addInteraction:hingeInteraction];
+    }
+#endif
 #endif
     
     x1mouse = [[X1Mouse alloc] init];
@@ -167,6 +191,12 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 #endif
 }
 
+- (void) updateLayout {
+#if !TARGET_OS_TV
+    [onScreenControls updateLayout];
+#endif
+}
+
 - (OnScreenControlsLevel) getCurrentOscState {
     if (onScreenControls == nil) {
         return OnScreenControlsLevelOff;
@@ -176,12 +206,14 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
     }
 }
 
+- (CGRect) getVideoAreaRect {
+    return [Utils videoRectForBounds:self.bounds
+                   streamAspectRatio:streamAspectRatio
+                         scalingMode:videoScalingMode];
+}
+
 - (CGSize) getVideoAreaSize {
-    if (self.bounds.size.width > self.bounds.size.height * streamAspectRatio) {
-        return CGSizeMake(self.bounds.size.height * streamAspectRatio, self.bounds.size.height);
-    } else {
-        return CGSizeMake(self.bounds.size.width, self.bounds.size.width / streamAspectRatio);
-    }
+    return [self getVideoAreaRect].size;
 }
 
 - (CGPoint) adjustCoordinatesForVideoArea:(CGPoint)point {
@@ -208,15 +240,12 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
         y++;
     }
     
-    // This logic mimics what iOS does with AVLayerVideoGravityResizeAspect
-    CGSize videoSize = [self getVideoAreaSize];
-    CGPoint videoOrigin = CGPointMake(self.bounds.size.width / 2 - videoSize.width / 2,
-                                      self.bounds.size.height / 2 - videoSize.height / 2);
+    CGRect videoRect = [self getVideoAreaRect];
     
     // Confine the cursor to the video region. We don't just discard events outside
     // the region because we won't always get one exactly when the mouse leaves the region.
-    return CGPointMake(MIN(MAX(x, videoOrigin.x), videoOrigin.x + videoSize.width) - videoOrigin.x,
-                       MIN(MAX(y, videoOrigin.y), videoOrigin.y + videoSize.height) - videoOrigin.y);
+    return CGPointMake(MIN(MAX(x, CGRectGetMinX(videoRect)), CGRectGetMaxX(videoRect)) - CGRectGetMinX(videoRect),
+                       MIN(MAX(y, CGRectGetMinY(videoRect)), CGRectGetMaxY(videoRect)) - CGRectGetMinY(videoRect));
 }
 
 #if !TARGET_OS_TV
@@ -615,6 +644,9 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 }
 
 - (void)touchesCancelled:(NSSet *)touches withEvent:(UIEvent *)event {
+#if !TARGET_OS_TV
+    [onScreenControls handleTouchUpEvent:touches];
+#endif
     [touchHandler touchesCancelled:touches withEvent:event];
     [self handleMouseButtonEvent:BUTTON_ACTION_RELEASE
                       forTouches:touches
@@ -664,16 +696,8 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
         }
     }
     
-    // This logic mimics what iOS does with AVLayerVideoGravityResizeAspect
-    CGSize videoSize;
-    CGPoint videoOrigin;
-    if (self.bounds.size.width > self.bounds.size.height * streamAspectRatio) {
-        videoSize = CGSizeMake(self.bounds.size.height * streamAspectRatio, self.bounds.size.height);
-    } else {
-        videoSize = CGSizeMake(self.bounds.size.width, self.bounds.size.width / streamAspectRatio);
-    }
-    videoOrigin = CGPointMake(self.bounds.size.width / 2 - videoSize.width / 2,
-                              self.bounds.size.height / 2 - videoSize.height / 2);
+    CGRect videoRect = [self getVideoAreaRect];
+    CGRect visibleVideoRect = CGRectIntersection(videoRect, self.bounds);
     
     // Move the cursor on the host if no buttons are pressed.
     // Motion with buttons pressed in handled in touchesMoved:
@@ -681,8 +705,8 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
         [self updateCursorLocation:request.location isMouse:YES];
     }
     
-    // The pointer interaction should cover the video region only
-    return [UIPointerRegion regionWithRect:CGRectMake(videoOrigin.x, videoOrigin.y, videoSize.width, videoSize.height) identifier:nil];
+    // The pointer interaction should cover the visible video region only
+    return [UIPointerRegion regionWithRect:visibleVideoRect identifier:nil];
 }
 
 - (UIPointerStyle *)pointerInteraction:(UIPointerInteraction *)interaction styleForRegion:(UIPointerRegion *)region  API_AVAILABLE(ios(13.4)) {

@@ -7,6 +7,13 @@
 //
 
 #import "Settings+CoreDataClass.h"
+#import "Utils.h"
+
+typedef NS_ENUM(int32_t, ResolutionMode) {
+    RESOLUTION_MODE_FIXED = 0,
+    RESOLUTION_MODE_SAFE_AREA = 1,
+    RESOLUTION_MODE_FULL_SCREEN = 2,
+};
 
 @interface TemporarySettings : NSObject
 
@@ -16,6 +23,7 @@
 @property (nonatomic, retain) NSNumber * framerate;
 @property (nonatomic, retain) NSNumber * height;
 @property (nonatomic, retain) NSNumber * width;
+@property (nonatomic) ResolutionMode resolutionMode;
 @property (nonatomic, retain) NSNumber * audioConfig;
 @property (nonatomic, retain) NSNumber * onscreenControls;
 @property (nonatomic, retain) NSString * uniqueId;
@@ -34,6 +42,7 @@
 @property (nonatomic) BOOL btMouseSupport;
 @property (nonatomic) BOOL absoluteTouchMode;
 @property (nonatomic) BOOL statsOverlay;
+@property (nonatomic) VideoScalingMode videoScalingMode;
 
 - (id) initFromSettings:(Settings*)settings;
 

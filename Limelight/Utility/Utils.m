@@ -7,6 +7,7 @@
 //
 
 #import "Utils.h"
+#import "AppDelegate.h"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -67,6 +68,50 @@ NSString *const deviceName = @"roth";
 #if !TARGET_OS_TV
 + (void) launchUrl:(NSString*)urlString {
     [[UIApplication sharedApplication] openURL:[NSURL URLWithString:urlString] options:@{} completionHandler:nil];
+}
+
++ (CGSize) makeEvenResolution:(CGSize)resolution {
+    NSInteger width = MAX(256L, lround(resolution.width) & ~1L);
+    NSInteger height = MAX(256L, lround(resolution.height) & ~1L);
+    return CGSizeMake(width, height);
+}
+
++ (CGSize) rawDisplayResolutionForWindow:(UIWindow*)window safeArea:(BOOL)safeArea useNativeScale:(BOOL)useNativeScale {
+    if (window == nil) {
+        window = ((AppDelegate *)[UIApplication sharedApplication].delegate).window;
+    }
+
+    UIScreen *screen = window.screen ?: [UIScreen mainScreen];
+    CGFloat scale = (useNativeScale && screen.nativeScale > 0) ? screen.nativeScale : screen.scale;
+    CGRect bounds = window != nil ? window.bounds : screen.bounds;
+    UIEdgeInsets safeInsets = UIEdgeInsetsZero;
+    if (@available(iOS 11.0, *)) {
+        if (window != nil) {
+            safeInsets = window.safeAreaInsets;
+        }
+    }
+
+    CGFloat widthPoints;
+    CGFloat heightPoints;
+    if (bounds.size.width >= bounds.size.height) {
+        widthPoints = safeArea ? MAX(1.0, bounds.size.width - safeInsets.left - safeInsets.right) : bounds.size.width;
+        heightPoints = bounds.size.height;
+    }
+    else {
+        widthPoints = safeArea ? MAX(1.0, bounds.size.height - safeInsets.top - safeInsets.bottom) : bounds.size.height;
+        heightPoints = bounds.size.width;
+    }
+
+    return CGSizeMake(widthPoints * scale, heightPoints * scale);
+}
+
++ (CGSize) displayResolutionForWindow:(UIWindow*)window safeArea:(BOOL)safeArea {
+    CGSize raw = [self rawDisplayResolutionForWindow:window safeArea:safeArea useNativeScale:YES];
+    return [self makeEvenResolution:raw];
+}
+
++ (CGSize) legacyDisplayResolutionForWindow:(UIWindow*)window safeArea:(BOOL)safeArea {
+    return [self rawDisplayResolutionForWindow:window safeArea:safeArea useNativeScale:NO];
 }
 #endif
 
@@ -144,6 +189,45 @@ NSString *const deviceName = @"roth";
     else {
         return [NSString stringWithFormat:@"%@:%u", address, port];
     }
+}
+
++ (CGRect) videoRectForBounds:(CGRect)bounds streamAspectRatio:(float)aspectRatio scalingMode:(VideoScalingMode)scalingMode {
+    CGFloat width = bounds.size.width;
+    CGFloat height = bounds.size.height;
+    if (width <= 0 || height <= 0 || aspectRatio <= 0) {
+        return bounds;
+    }
+
+    CGSize videoSize;
+    switch (scalingMode) {
+        case VIDEO_SCALING_MODE_FILL:
+            if (width > height * aspectRatio) {
+                videoSize = CGSizeMake(width, width / aspectRatio);
+            }
+            else {
+                videoSize = CGSizeMake(height * aspectRatio, height);
+            }
+            break;
+
+        case VIDEO_SCALING_MODE_STRETCH:
+            videoSize = CGSizeMake(width, height);
+            break;
+
+        case VIDEO_SCALING_MODE_FIT:
+        default:
+            if (width > height * aspectRatio) {
+                videoSize = CGSizeMake(height * aspectRatio, height);
+            }
+            else {
+                videoSize = CGSizeMake(width, width / aspectRatio);
+            }
+            break;
+    }
+
+    return CGRectMake(bounds.origin.x + (width - videoSize.width) / 2.0,
+                      bounds.origin.y + (height - videoSize.height) / 2.0,
+                      videoSize.width,
+                      videoSize.height);
 }
 
 @end
