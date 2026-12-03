@@ -622,16 +622,17 @@ static NSMutableSet* hostList;
     
     _streamConfig.frameRate = [streamSettings.framerate intValue];
     if (@available(iOS 10.3, *)) {
+        UIScreen *activeScreen = self.view.window.screen ?: [UIScreen mainScreen];
         // Don't stream more FPS than the display can show
-        if (_streamConfig.frameRate > [UIScreen mainScreen].maximumFramesPerSecond) {
-            _streamConfig.frameRate = (int)[UIScreen mainScreen].maximumFramesPerSecond;
+        if (_streamConfig.frameRate > activeScreen.maximumFramesPerSecond) {
+            _streamConfig.frameRate = (int)activeScreen.maximumFramesPerSecond;
             Log(LOG_W, @"Clamping FPS to maximum refresh rate: %d", _streamConfig.frameRate);
         }
     }
     
+#if TARGET_OS_TV
     _streamConfig.height = [streamSettings.height intValue];
     _streamConfig.width = [streamSettings.width intValue];
-#if TARGET_OS_TV
     // Don't allow streaming 4K on the Apple TV HD
     struct utsname systemInfo;
     uname(&systemInfo);
@@ -639,6 +640,23 @@ static NSMutableSet* hostList;
         Log(LOG_W, @"4K streaming not supported on Apple TV HD");
         _streamConfig.width = 1920;
         _streamConfig.height = 1080;
+    }
+#else
+    UIWindow *activeWindow = self.view.window ?: ((AppDelegate *)[UIApplication sharedApplication].delegate).window;
+    if (streamSettings.resolutionMode == RESOLUTION_MODE_SAFE_AREA) {
+        CGSize res = [Utils displayResolutionForWindow:activeWindow safeArea:YES];
+        _streamConfig.width = (int)res.width;
+        _streamConfig.height = (int)res.height;
+    }
+    else if (streamSettings.resolutionMode == RESOLUTION_MODE_FULL_SCREEN) {
+        CGSize res = [Utils displayResolutionForWindow:activeWindow safeArea:NO];
+        _streamConfig.width = (int)res.width;
+        _streamConfig.height = (int)res.height;
+    }
+    else {
+        CGSize res = [Utils makeEvenResolution:CGSizeMake([streamSettings.width intValue], [streamSettings.height intValue])];
+        _streamConfig.width = (int)res.width;
+        _streamConfig.height = (int)res.height;
     }
 #endif
     

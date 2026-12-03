@@ -68,11 +68,13 @@
             abort();
     }
     self.onscreenControls = [NSNumber numberWithInteger:OnScreenControlsLevelOff];
+    self.resolutionMode = RESOLUTION_MODE_FIXED;
 #else
     self.bitrate = settings.bitrate;
     self.framerate = settings.framerate;
     self.height = settings.height;
     self.width = settings.width;
+    self.resolutionMode = (ResolutionMode)settings.resolutionMode;
     self.audioConfig = settings.audioConfig;
     self.preferredCodec = settings.preferredCodec;
     self.useFramePacing = settings.useFramePacing;

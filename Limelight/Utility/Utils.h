@@ -34,6 +34,9 @@ FOUNDATION_EXPORT NSString *const deviceName;
 
 #if !TARGET_OS_TV
 + (void) launchUrl:(NSString*)urlString;
++ (CGSize) makeEvenResolution:(CGSize)resolution;
++ (CGSize) displayResolutionForWindow:(UIWindow*)window safeArea:(BOOL)safeArea;
++ (CGSize) legacyDisplayResolutionForWindow:(UIWindow*)window safeArea:(BOOL)safeArea;
 #endif
 
 @end
