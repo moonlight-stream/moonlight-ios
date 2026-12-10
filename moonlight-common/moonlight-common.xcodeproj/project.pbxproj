@@ -761,7 +761,7 @@
 			repositoryURL = "https://github.com/krzyzanowskim/OpenSSL-Package.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 3.1.5004;
+				minimumVersion = 4.1.1000;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
