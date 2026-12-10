@@ -35,6 +35,9 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Download dependencies
+        run: python3 setup-deps.py
+
       - name: Download ${{ matrix.platform }} platform
         run: xcodebuild -downloadPlatform ${{ matrix.platform }}
 

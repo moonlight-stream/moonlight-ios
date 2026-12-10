@@ -11,8 +11,10 @@
 
 #import <VideoToolbox/VideoToolbox.h>
 
-#define SDL_MAIN_HANDLED
-#import <SDL.h>
+#if !__has_include(<SDL3/SDL.h>) || !__has_include("opus_multistream.h")
+#error "Missing dependencies. Please run 'python3 setup-deps.py' to fetch prebuilt libraries."
+#endif
+#import <SDL3/SDL.h>
 
 #include "Limelight.h"
 #include "opus_multistream.h"
@@ -38,7 +40,7 @@ static video_stats_t currentVideoStats;
 static video_stats_t lastVideoStats;
 static NSLock* videoStatsLock;
 
-static SDL_AudioDeviceID audioDevice;
+static SDL_AudioStream* audioStream;
 static OPUS_MULTISTREAM_CONFIGURATION audioConfig;
 static void* audioBuffer;
 static int audioFrameSize;
@@ -210,21 +212,24 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit)
 int ArInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusConfig, void* context, int flags)
 {
     int err;
-    SDL_AudioSpec want, have;
+    SDL_AudioSpec want;
+    char samplesPerFrame[16];
     
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0) {
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         Log(LOG_E, @"Failed to initialize audio subsystem: %s\n", SDL_GetError());
         return -1;
     }
+
+    snprintf(samplesPerFrame, sizeof(samplesPerFrame), "%d", opusConfig->samplesPerFrame);
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, samplesPerFrame);
         
     SDL_zero(want);
     want.freq = opusConfig->sampleRate;
-    want.format = AUDIO_S16;
+    want.format = SDL_AUDIO_S16;
     want.channels = opusConfig->channelCount;
-    want.samples = opusConfig->samplesPerFrame;
 
-    audioDevice = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
-    if (audioDevice == 0) {
+    audioStream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &want, NULL, NULL);
+    if (audioStream == NULL) {
         Log(LOG_E, @"Failed to open audio device: %s\n", SDL_GetError());
         ArCleanup();
         return -1;
@@ -252,7 +257,11 @@ int ArInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusConfig, v
     }
     
     // Start playback
-    SDL_PauseAudioDevice(audioDevice, 0);
+    if (!SDL_ResumeAudioStreamDevice(audioStream)) {
+        Log(LOG_E, @"Failed to resume audio device: %s\n", SDL_GetError());
+        ArCleanup();
+        return -1;
+    }
     
     // Disable lowering volume of other audio streams (SDL sets AVAudioSessionCategoryOptionDuckOthers by default)
     [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback withOptions:AVAudioSessionCategoryOptionMixWithOthers error:nil];
@@ -267,9 +276,9 @@ void ArCleanup(void)
         opusDecoder = NULL;
     }
     
-    if (audioDevice != 0) {
-        SDL_CloseAudioDevice(audioDevice);
-        audioDevice = 0;
+    if (audioStream != NULL) {
+        SDL_DestroyAudioStream(audioStream);
+        audioStream = NULL;
     }
     
     if (audioBuffer != NULL) {
@@ -295,13 +304,13 @@ void ArDecodeAndPlaySample(char* sampleData, int sampleLength)
     if (decodeLen > 0) {
         // Provide backpressure on the queue to ensure too many frames don't build up
         // in SDL's audio queue.
-        while (SDL_GetQueuedAudioSize(audioDevice) / audioFrameSize > 10) {
+        while (SDL_GetAudioStreamQueued(audioStream) / audioFrameSize > 10) {
             SDL_Delay(1);
         }
         
-        if (SDL_QueueAudio(audioDevice,
-                           audioBuffer,
-                           sizeof(short) * decodeLen * audioConfig.channelCount) < 0) {
+        if (!SDL_PutAudioStreamData(audioStream,
+                                    audioBuffer,
+                                    (int)(sizeof(short) * decodeLen * audioConfig.channelCount))) {
             Log(LOG_E, @"Failed to queue audio sample: %s\n", SDL_GetError());
         }
     }

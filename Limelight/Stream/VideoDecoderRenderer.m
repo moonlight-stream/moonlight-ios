@@ -9,6 +9,9 @@
 #import "VideoDecoderRenderer.h"
 #import "StreamView.h"
 
+#if !__has_include(<libavcodec/avcodec.h>)
+#error "Missing dependencies. Please run 'python3 setup-deps.py' to fetch prebuilt libraries."
+#endif
 #include <libavcodec/avcodec.h>
 #include <libavcodec/cbs.h>
 #include <libavcodec/cbs_av1.h>
