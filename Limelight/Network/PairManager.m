@@ -14,6 +14,7 @@
 #import "ServerInfoResponse.h"
 
 #include <dispatch/dispatch.h>
+#include "Limelight.h"
 
 @implementation PairManager {
     HttpManager* _httpManager;
@@ -33,6 +34,10 @@
     // We have to call startPairing before calling any other _callback functions
     NSString* PIN = [self generatePIN];
     [_callback startPairing:PIN];
+    if (PIN == nil) {
+        [_callback pairFailed:@"Failed to generate PIN"];
+        return;
+    }
     
     ServerInfoResponse* serverInfoResp = [[ServerInfoResponse alloc] init];
     [_httpManager executeRequestSynchronously:[HttpRequest requestForResponse:serverInfoResp withUrlRequest:[_httpManager newServerInfoRequest:false]
@@ -232,9 +237,12 @@
 }
 
 - (NSString*) generatePIN {
-    NSString* PIN = [NSString stringWithFormat:@"%d%d%d%d",
-                     arc4random_uniform(10), arc4random_uniform(10),
-                     arc4random_uniform(10), arc4random_uniform(10)];
+    char* pin = LiGeneratePairingPin();
+    if (pin == NULL) {
+        return nil;
+    }
+    NSString* PIN = [NSString stringWithUTF8String:pin];
+    LiFreePairingPin(pin);
     return PIN;
 }
 

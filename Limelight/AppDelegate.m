@@ -8,6 +8,8 @@
 
 #import "AppDelegate.h"
 
+#include "Limelight.h"
+
 @implementation AppDelegate
 
 @synthesize managedObjectContext = _managedObjectContext;
@@ -22,7 +24,16 @@ static NSString* DB_NAME = @"Moonlight_tvOS.bin";
 static NSString* DB_NAME = @"Limelight_iOS.sqlite";
 #endif
 
+static void liLogMessage(const char* format, ...)
+{
+    va_list va;
+    va_start(va, format);
+    vfprintf(stderr, format, va);
+    va_end(va);
+}
+
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
+    LiSetLoggingCallback(liLogMessage);
     // Home screen shortcuts are delivered to SceneDelegate under the UIScene lifecycle
     return YES;
 }

@@ -232,15 +232,20 @@ static NSData* p12 = nil;
     
 #if (OPENSSL_VERSION_NUMBER < 0x10002000L)
     ASN1_BIT_STRING *asnSignature = x509->signature;
+    NSData* sig = [NSData dataWithBytes:asnSignature->data length:asnSignature->length];
 #elif (OPENSSL_VERSION_NUMBER < 0x10100000L)
     ASN1_BIT_STRING *asnSignature;
     X509_get0_signature(&asnSignature, NULL, x509);
+    NSData* sig = [NSData dataWithBytes:asnSignature->data length:asnSignature->length];
+#elif (OPENSSL_VERSION_NUMBER < 0x40100000L)
+    const ASN1_BIT_STRING *asnSignature;
+    X509_get0_signature(&asnSignature, NULL, x509);
+    NSData* sig = [NSData dataWithBytes:ASN1_STRING_get0_data(asnSignature) length:ASN1_STRING_length(asnSignature)];
 #else
     const ASN1_BIT_STRING *asnSignature;
     X509_get0_signature(&asnSignature, NULL, x509);
+    NSData* sig = [NSData dataWithBytes:ASN1_STRING_get0_data(asnSignature) length:ASN1_STRING_get_length(asnSignature)];
 #endif
-    
-    NSData* sig = [NSData dataWithBytes:asnSignature->data length:asnSignature->length];
     
     X509_free(x509);
     
