@@ -43,6 +43,8 @@
 		A10000032F00000100000001 /* SDL3.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000012F00000100000001 /* SDL3.xcframework */; };
 		A10000042F00000100000001 /* SDL3.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = A10000012F00000100000001 /* SDL3.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		A10000052F00000100000001 /* SDL3.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = A10000012F00000100000001 /* SDL3.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		A10000212F00000100000001 /* libexpat.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000202F00000100000001 /* libexpat.a */; };
+		A10000222F00000100000001 /* libexpat.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000202F00000100000001 /* libexpat.a */; };
 		DC1F5A07206436B20037755F /* ConnectionHelper.m in Sources */ = {isa = PBXBuildFile; fileRef = DC1F5A06206436B20037755F /* ConnectionHelper.m */; };
 		F74BEF9C2C1A705600224667 /* OpenSSL in Frameworks */ = {isa = PBXBuildFile; productRef = F74BEF9B2C1A705600224667 /* OpenSSL */; };
 		F74BEFA42C1A80E400224667 /* OpenSSL in Frameworks */ = {isa = PBXBuildFile; productRef = F74BEFA32C1A80E400224667 /* OpenSSL */; };
@@ -228,6 +230,10 @@
 		988FCD3F293B091B003050E2 /* KeyboardInputField.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = KeyboardInputField.h; sourceTree = "<group>"; };
 		988FCD40293B091B003050E2 /* KeyboardInputField.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = KeyboardInputField.m; sourceTree = "<group>"; };
 		9890CF6A203B7EE1006C4B06 /* libxml2.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libxml2.tbd; path = usr/lib/libxml2.tbd; sourceTree = SDKROOT; };
+		A10000202F00000100000001 /* libexpat.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libexpat.a; sourceTree = "<group>"; };
+		A10000232F00000100000001 /* expat.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = expat.h; sourceTree = "<group>"; };
+		A10000242F00000100000001 /* expat_config.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = expat_config.h; sourceTree = "<group>"; };
+		A10000252F00000100000001 /* expat_external.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = expat_external.h; sourceTree = "<group>"; };
 		9896219623D15C7000211983 /* X1Kit.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = X1Kit.swift; path = X1Kit/Sources/X1Kit/X1Kit.swift; sourceTree = "<group>"; };
 		9897B6A0221260EF00966419 /* Controller.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Controller.m; sourceTree = "<group>"; };
 		9897B6A32212610800966419 /* Controller.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Controller.h; sourceTree = "<group>"; };
@@ -358,6 +364,7 @@
 				98882A0D2AF60FA000C5A11C /* libavformat.a in Frameworks */,
 				98882A0E2AF60FA300C5A11C /* libavutil.a in Frameworks */,
 				F74BEFA42C1A80E400224667 /* OpenSSL in Frameworks */,
+				A10000212F00000100000001 /* libexpat.a in Frameworks */,
 				FB1A67EA21324DF300507771 /* libxml2.tbd in Frameworks */,
 				FB1A67E821324DE300507771 /* libopus.a in Frameworks */,
 				A10000032F00000100000001 /* SDL3.xcframework in Frameworks */,
@@ -372,6 +379,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				9890CF6B203B7EE1006C4B06 /* libxml2.tbd in Frameworks */,
+				A10000222F00000100000001 /* libexpat.a in Frameworks */,
 				98CFB82F1CAD481B0048EF74 /* libmoonlight-common.a in Frameworks */,
 				FB8946ED19F6AFE800339C8A /* libopus.a in Frameworks */,
 				98882A082AF60F7400C5A11C /* libavutil.a in Frameworks */,
@@ -611,9 +619,37 @@
 		FB89468F19F6AFB800339C8A /* libs */ = {
 			isa = PBXGroup;
 			children = (
+				A10000262F00000100000001 /* libexpat */,
 				FB8946E219F6AFB800339C8A /* opus */,
 			);
 			path = libs;
+			sourceTree = "<group>";
+		};
+		A10000262F00000100000001 /* libexpat */ = {
+			isa = PBXGroup;
+			children = (
+				A10000272F00000100000001 /* include */,
+				A10000282F00000100000001 /* lib */,
+			);
+			path = libexpat;
+			sourceTree = "<group>";
+		};
+		A10000272F00000100000001 /* include */ = {
+			isa = PBXGroup;
+			children = (
+				A10000232F00000100000001 /* expat.h */,
+				A10000242F00000100000001 /* expat_config.h */,
+				A10000252F00000100000001 /* expat_external.h */,
+			);
+			path = include;
+			sourceTree = "<group>";
+		};
+		A10000282F00000100000001 /* lib */ = {
+			isa = PBXGroup;
+			children = (
+				A10000202F00000100000001 /* libexpat.a */,
+			);
+			path = lib;
 			sourceTree = "<group>";
 		};
 		FB8946E219F6AFB800339C8A /* opus */ = {
@@ -1020,6 +1056,7 @@
 					"$(PROJECT_DIR)/moonlight-common/moonlight-common-c/src",
 					"$(SDKROOT)/usr/include/libxml2/**",
 					"$(PROJECT_DIR)/libs/FFmpeg/include",
+					"$(PROJECT_DIR)/libs/libexpat/include",
 					"$(PROJECT_DIR)/libs/opus/include",
 					"$(PROJECT_DIR)/libs/opus/include/opus",
 				);
@@ -1034,11 +1071,13 @@
 					"$(inherited)",
 					"$(PROJECT_DIR)/libs/opus/lib/tvOS",
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/tvOS",
+					"$(PROJECT_DIR)/libs/libexpat/lib/tvOS",
 				);
 				"LIBRARY_SEARCH_PATHS[sdk=appletvsimulator*]" = (
 					"$(inherited)",
 					"$(PROJECT_DIR)/libs/opus/lib/tvOS-Sim",
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/tvOS-Sim",
+					"$(PROJECT_DIR)/libs/libexpat/lib/tvOS-Sim",
 				);
 				MARKETING_VERSION = 9.0.2;
 				MTL_ENABLE_DEBUG_INFO = YES;
@@ -1076,6 +1115,7 @@
 					"$(PROJECT_DIR)/moonlight-common/moonlight-common-c/src",
 					"$(SDKROOT)/usr/include/libxml2/**",
 					"$(PROJECT_DIR)/libs/FFmpeg/include",
+					"$(PROJECT_DIR)/libs/libexpat/include",
 					"$(PROJECT_DIR)/libs/opus/include",
 					"$(PROJECT_DIR)/libs/opus/include/opus",
 				);
@@ -1090,11 +1130,13 @@
 					"$(inherited)",
 					"$(PROJECT_DIR)/libs/opus/lib/tvOS",
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/tvOS",
+					"$(PROJECT_DIR)/libs/libexpat/lib/tvOS",
 				);
 				"LIBRARY_SEARCH_PATHS[sdk=appletvsimulator*]" = (
 					"$(inherited)",
 					"$(PROJECT_DIR)/libs/opus/lib/tvOS-Sim",
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/tvOS-Sim",
+					"$(PROJECT_DIR)/libs/libexpat/lib/tvOS-Sim",
 				);
 				MARKETING_VERSION = 9.0.2;
 				MTL_ENABLE_DEBUG_INFO = NO;
@@ -1242,6 +1284,7 @@
 					"$(PROJECT_DIR)/moonlight-common/moonlight-common-c/src",
 					"$(SDKROOT)/usr/include/libxml2/**",
 					"$(PROJECT_DIR)/libs/FFmpeg/include",
+					"$(PROJECT_DIR)/libs/libexpat/include",
 					"$(PROJECT_DIR)/libs/opus/include",
 					"$(PROJECT_DIR)/libs/opus/include/opus",
 				);
@@ -1256,11 +1299,13 @@
 					"$(inherited)",
 					"$(PROJECT_DIR)/libs/opus/lib/iOS",
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/iOS",
+					"$(PROJECT_DIR)/libs/libexpat/lib/iOS",
 				);
 				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = (
 					"$(inherited)",
 					"$(PROJECT_DIR)/libs/opus/lib/iOS-Sim",
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/iOS-Sim",
+					"$(PROJECT_DIR)/libs/libexpat/lib/iOS-Sim",
 				);
 				MARKETING_VERSION = 9.0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.moonlight-stream.Moonlight";
@@ -1292,6 +1337,7 @@
 					"$(PROJECT_DIR)/moonlight-common/moonlight-common-c/src",
 					"$(SDKROOT)/usr/include/libxml2/**",
 					"$(PROJECT_DIR)/libs/FFmpeg/include",
+					"$(PROJECT_DIR)/libs/libexpat/include",
 					"$(PROJECT_DIR)/libs/opus/include",
 					"$(PROJECT_DIR)/libs/opus/include/opus",
 				);
@@ -1306,11 +1352,13 @@
 					"$(inherited)",
 					"$(PROJECT_DIR)/libs/opus/lib/iOS",
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/iOS",
+					"$(PROJECT_DIR)/libs/libexpat/lib/iOS",
 				);
 				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = (
 					"$(inherited)",
 					"$(PROJECT_DIR)/libs/opus/lib/iOS-Sim",
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/iOS-Sim",
+					"$(PROJECT_DIR)/libs/libexpat/lib/iOS-Sim",
 				);
 				MARKETING_VERSION = 9.0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.moonlight-stream.Moonlight";
