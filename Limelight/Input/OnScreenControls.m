@@ -1005,70 +1005,70 @@ static float L3_Y;
 
 - (BOOL) isDpadDeadZone:(UITouch*) touch {
     return [self isDeadZone:touch
-                     startX:_view.frame.origin.x
+                     startX:_view.bounds.origin.x
                      startY:_upButton.frame.origin.y
                        endX:_rightButton.frame.origin.x + _rightButton.frame.size.width
-                       endY:_view.frame.origin.y + _view.frame.size.height];
+                       endY:_view.bounds.origin.y + _view.bounds.size.height];
 }
 
 - (BOOL) isAbxyDeadZone:(UITouch*) touch {
     return [self isDeadZone:touch
                      startX:_xButton.frame.origin.x
                      startY:_yButton.frame.origin.y
-                       endX:_view.frame.origin.x + _view.frame.size.width
-                       endY:_view.frame.origin.y + _view.frame.size.height];
+                       endX:_view.bounds.origin.x + _view.bounds.size.width
+                       endY:_view.bounds.origin.y + _view.bounds.size.height];
 }
 
 - (BOOL) isBumperDeadZone:(UITouch*) touch {
     return [self isDeadZone:touch
-                     startX:_view.frame.origin.x
+                     startX:_view.bounds.origin.x
                      startY:_l2Button.frame.origin.y + _l2Button.frame.size.height
                        endX:_l1Button.frame.origin.x + _l1Button.frame.size.width
                        endY:_upButton.frame.origin.y]
     || [self isDeadZone:touch
                  startX:_r2Button.frame.origin.x
                  startY:_r2Button.frame.origin.y + _r2Button.frame.size.height
-                   endX:_view.frame.origin.x + _view.frame.size.width
+                   endX:_view.bounds.origin.x + _view.bounds.size.width
                    endY:_yButton.frame.origin.y];
 }
 
 - (BOOL) isTriggerDeadZone:(UITouch*) touch {
     return [self isDeadZone:touch
-                     startX:_view.frame.origin.x
+                     startX:_view.bounds.origin.x
                      startY:_l2Button.frame.origin.y
                        endX:_l2Button.frame.origin.x + _l2Button.frame.size.width
-                       endY:_view.frame.origin.y + _view.frame.size.height]
+                       endY:_view.bounds.origin.y + _view.bounds.size.height]
     || [self isDeadZone:touch
                  startX:_r2Button.frame.origin.x
                  startY:_r2Button.frame.origin.y
-                   endX:_view.frame.origin.x + _view.frame.size.width
-                   endY:_view.frame.origin.y + _view.frame.size.height];
+                   endX:_view.bounds.origin.x + _view.bounds.size.width
+                   endY:_view.bounds.origin.y + _view.bounds.size.height];
 }
 
 - (BOOL) isL3R3DeadZone:(UITouch*) touch {
     return [self isDeadZone:touch
-                     startX:_view.frame.origin.x
+                     startX:_view.bounds.origin.x
                      startY:_l3Button.frame.origin.y
-                       endX:_view.frame.origin.x
-                       endY:_view.frame.origin.y + _view.frame.size.height]
+                       endX:_l3Button.frame.origin.x + _l3Button.frame.size.width
+                       endY:_view.bounds.origin.y + _view.bounds.size.height]
     || [self isDeadZone:touch
                  startX:_r3Button.frame.origin.x
                  startY:_r3Button.frame.origin.y
-                   endX:_view.frame.origin.x + _view.frame.size.width
-                   endY:_view.frame.origin.y + _view.frame.size.height];
+                   endX:_view.bounds.origin.x + _view.bounds.size.width
+                   endY:_view.bounds.origin.y + _view.bounds.size.height];
 }
 
 - (BOOL) isStartSelectDeadZone:(UITouch*) touch {
     return [self isDeadZone:touch
                      startX:_startButton.frame.origin.x
                      startY:_startButton.frame.origin.y
-                       endX:_view.frame.origin.x + _view.frame.size.width
-                       endY:_view.frame.origin.y + _view.frame.size.height]
+                       endX:_view.bounds.origin.x + _view.bounds.size.width
+                       endY:_view.bounds.origin.y + _view.bounds.size.height]
     || [self isDeadZone:touch
-                 startX:_view.frame.origin.x
+                 startX:_view.bounds.origin.x
                  startY:_selectButton.frame.origin.y
                    endX:_selectButton.frame.origin.x + _selectButton.frame.size.width
-                   endY:_view.frame.origin.y + _view.frame.size.height];
+                   endY:_view.bounds.origin.y + _view.bounds.size.height];
 }
 
 - (BOOL) isStickDeadZone:(UITouch*) touch {
@@ -1076,12 +1076,12 @@ static float L3_Y;
                      startX:_leftStickBackground.frame.origin.x - 15
                      startY:_leftStickBackground.frame.origin.y - 15
                        endX:_leftStickBackground.frame.origin.x + _leftStickBackground.frame.size.width + 15
-                       endY:_view.frame.origin.y + _view.frame.size.height]
+                       endY:_view.bounds.origin.y + _view.bounds.size.height]
     || [self isDeadZone:touch
                  startX:_rightStickBackground.frame.origin.x - 15
                  startY:_rightStickBackground.frame.origin.y - 15
                    endX:_rightStickBackground.frame.origin.x + _rightStickBackground.frame.size.width + 15
-                   endY:_view.frame.origin.y + _view.frame.size.height];
+                   endY:_view.bounds.origin.y + _view.bounds.size.height];
 }
 
 - (BOOL) isDeadZone:(UITouch*) touch startX:(float)deadZoneStartX startY:(float)deadZoneStartY endX:(float)deadZoneEndX endY:(float)deadZoneEndY {
