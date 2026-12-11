@@ -14,10 +14,21 @@
 #import <VideoToolbox/VideoToolbox.h>
 #import <AVFoundation/AVFoundation.h>
 
+enum {
+    RESOLUTION_TABLE_SIZE = 7,
+    RESOLUTION_TABLE_SAFE_AREA_INDEX = 4,
+    RESOLUTION_TABLE_FULL_INDEX = 5,
+    RESOLUTION_TABLE_CUSTOM_INDEX = RESOLUTION_TABLE_SIZE - 1,
+};
+
 @implementation SettingsViewController {
     NSInteger _bitrate;
     NSInteger _lastSelectedResolutionIndex;
     BOOL _safeAreaPadded;
+    CGSize _resolutionTable[RESOLUTION_TABLE_SIZE];
+    CGSize _lastWindowSize;
+    UIEdgeInsets _lastWindowSafeAreaInsets;
+    CGFloat _lastWindowNativeScale;
 }
 
 @dynamic overrideUserInterfaceStyle;
@@ -52,13 +63,6 @@ static const int bitrateTable[] = {
     150000,
 };
 
-const int RESOLUTION_TABLE_SIZE = 7;
-const int RESOLUTION_TABLE_SAFE_AREA_INDEX = 4;
-const int RESOLUTION_TABLE_FULL_INDEX = 5;
-const int RESOLUTION_TABLE_CUSTOM_INDEX = RESOLUTION_TABLE_SIZE - 1;
-CGSize resolutionTable[RESOLUTION_TABLE_SIZE];
-CGSize resolutionTableWindowSize;
-
 -(int)getSliderValueForBitrate:(NSInteger)bitrate {
     int i;
     
@@ -72,31 +76,51 @@ CGSize resolutionTableWindowSize;
     return i - 1;
 }
 
+- (UIWindow *)activeWindow {
+    return self.view.window ?: ((AppDelegate *)[UIApplication sharedApplication].delegate).window ?: UIApplication.sharedApplication.windows.firstObject;
+}
+
 // The safe area and full screen resolutions depend on the display we're
 // shown on, which can change while we're alive (like when an iPhone Duo is
-// folded or unfolded), so we recompute them whenever our window size changes.
-- (void)updateDisplayResolutions {
-    UIWindow *window = self.view.window ?: UIApplication.sharedApplication.windows.firstObject;
-    if (window == nil || CGSizeEqualToSize(window.bounds.size, resolutionTableWindowSize)) {
-        return;
+// folded or unfolded), so we recompute them whenever our window metrics change.
+- (BOOL)updateDisplayResolutions {
+    UIWindow *window = [self activeWindow];
+    if (window == nil) {
+        return NO;
     }
-    resolutionTableWindowSize = window.bounds.size;
 
-    resolutionTable[RESOLUTION_TABLE_SAFE_AREA_INDEX] = [Utils getDisplayResolutionForWindow:window safeArea:YES];
-    resolutionTable[RESOLUTION_TABLE_FULL_INDEX] = [Utils getDisplayResolutionForWindow:window safeArea:NO];
+    CGSize windowSize = window.bounds.size;
+    UIEdgeInsets safeInsets = window.safeAreaInsets;
+    CGFloat nativeScale = (window.windowScene.screen ?: window.screen).nativeScale;
+    if (CGSizeEqualToSize(windowSize, _lastWindowSize) &&
+        UIEdgeInsetsEqualToEdgeInsets(safeInsets, _lastWindowSafeAreaInsets) &&
+        nativeScale == _lastWindowNativeScale) {
+        return NO;
+    }
+
+    _lastWindowSize = windowSize;
+    _lastWindowSafeAreaInsets = safeInsets;
+    _lastWindowNativeScale = nativeScale;
+
+    _resolutionTable[RESOLUTION_TABLE_SAFE_AREA_INDEX] = [Utils getDisplayResolutionForWindow:window safeArea:YES];
+    _resolutionTable[RESOLUTION_TABLE_FULL_INDEX] = [Utils getDisplayResolutionForWindow:window safeArea:NO];
+    return YES;
+}
+
+- (void)refreshDisplayResolutions {
+    NSInteger selectedResolution = [self.resolutionSelector selectedSegmentIndex];
+    BOOL lastSegmentSelected = selectedResolution + 1 == [self.resolutionSelector numberOfSegments];
+    if ([self updateDisplayResolutions] && !lastSegmentSelected &&
+        (selectedResolution == RESOLUTION_TABLE_SAFE_AREA_INDEX || selectedResolution == RESOLUTION_TABLE_FULL_INDEX)) {
+        [self updateResolutionDisplayViewText];
+    }
 }
 
 // This view is rooted at a ScrollView. To make it scrollable,
 // we'll update content size here.
 -(void)viewDidLayoutSubviews {
-    NSInteger selectedResolution = [self.resolutionSelector selectedSegmentIndex];
-    BOOL lastSegmentSelected = selectedResolution + 1 == [self.resolutionSelector numberOfSegments];
-    CGSize oldWindowSize = resolutionTableWindowSize;
-    [self updateDisplayResolutions];
-    if (!CGSizeEqualToSize(oldWindowSize, resolutionTableWindowSize) && !lastSegmentSelected &&
-        (selectedResolution == RESOLUTION_TABLE_SAFE_AREA_INDEX || selectedResolution == RESOLUTION_TABLE_FULL_INDEX)) {
-        [self updateResolutionDisplayViewText];
-    }
+    [super viewDidLayoutSubviews];
+    [self refreshDisplayResolutions];
 
     CGFloat highestViewY = 0;
     
@@ -141,10 +165,11 @@ CGSize resolutionTableWindowSize;
             _safeAreaPadded = needsPadding;
         }
     }
+
+    [self refreshDisplayResolutions];
 }
 
-BOOL isCustomResolution(CGSize res) {
-    // Also excludes the special display-matching values, which are negative
+- (BOOL)isCustomResolution:(CGSize)res {
     if (res.width <= 0 || res.height <= 0) {
         return NO;
     }
@@ -152,7 +177,7 @@ BOOL isCustomResolution(CGSize res) {
     // Only compare against the fixed resolutions, since a custom resolution
     // can match the display-dependent ones on some displays but not others
     for (int i = 0; i < RESOLUTION_TABLE_SAFE_AREA_INDEX; i++) {
-        if (res.width == resolutionTable[i].width && res.height == resolutionTable[i].height) {
+        if (res.width == _resolutionTable[i].width && res.height == _resolutionTable[i].height) {
             return NO;
         }
     }
@@ -163,7 +188,7 @@ BOOL isCustomResolution(CGSize res) {
 // Older versions saved the safe area and full screen resolutions as the size of
 // the display they were chosen on, computed from the window size and UI scale.
 - (BOOL)isLegacyDisplayResolution:(CGSize)res safeArea:(BOOL)safeArea {
-    UIWindow *window = self.view.window ?: UIApplication.sharedApplication.windows.firstObject;
+    UIWindow *window = [self activeWindow];
     CGFloat width = window.frame.size.width;
     if (safeArea) {
         width -= window.safeAreaInsets.left + window.safeAreaInsets.right;
@@ -192,21 +217,25 @@ BOOL isCustomResolution(CGSize res) {
     UITapGestureRecognizer *resolutionDisplayViewTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(resolutionDisplayViewTapped:)];
     [self.resolutionDisplayView addGestureRecognizer:resolutionDisplayViewTap];
     
-    resolutionTable[0] = CGSizeMake(640, 360);
-    resolutionTable[1] = CGSizeMake(1280, 720);
-    resolutionTable[2] = CGSizeMake(1920, 1080);
-    resolutionTable[3] = CGSizeMake(3840, 2160);
+    _resolutionTable[0] = CGSizeMake(640, 360);
+    _resolutionTable[1] = CGSizeMake(1280, 720);
+    _resolutionTable[2] = CGSizeMake(1920, 1080);
+    _resolutionTable[3] = CGSizeMake(3840, 2160);
     [self updateDisplayResolutions]; // safe area and full screen
-    resolutionTable[6] = CGSizeMake([currentSettings.width integerValue], [currentSettings.height integerValue]); // custom initial value
+
+    CGSize savedRes = CGSizeMake([currentSettings.width integerValue], [currentSettings.height integerValue]);
 
     // Treat display sizes saved by older versions as the display-matching options
     // they were chosen from, so they're saved as such and follow the display
-    BOOL legacyFull = isCustomResolution(resolutionTable[6]) && [self isLegacyDisplayResolution:resolutionTable[6] safeArea:NO];
-    BOOL legacySafeArea = isCustomResolution(resolutionTable[6]) && !legacyFull && [self isLegacyDisplayResolution:resolutionTable[6] safeArea:YES];
+    BOOL legacyFull = (currentSettings.resolutionMode == RESOLUTION_MODE_FIXED) && [self isCustomResolution:savedRes] && [self isLegacyDisplayResolution:savedRes safeArea:NO];
+    BOOL legacySafeArea = (currentSettings.resolutionMode == RESOLUTION_MODE_FIXED) && [self isCustomResolution:savedRes] && !legacyFull && [self isLegacyDisplayResolution:savedRes safeArea:YES];
 
     // Don't populate the custom entry unless we have a custom resolution
-    if (!isCustomResolution(resolutionTable[6]) || legacyFull || legacySafeArea) {
-        resolutionTable[6] = CGSizeMake(0, 0);
+    if (currentSettings.resolutionMode == RESOLUTION_MODE_FIXED && [self isCustomResolution:savedRes] && !legacyFull && !legacySafeArea) {
+        _resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX] = savedRes;
+    }
+    else {
+        _resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX] = CGSizeMake(0, 0);
     }
     
     NSInteger framerate;
@@ -224,19 +253,19 @@ BOOL isCustomResolution(CGSize res) {
     }
 
     NSInteger resolution = 1;
-    if ([currentSettings.width intValue] == RESOLUTION_MATCH_DISPLAY_SAFE_AREA || legacySafeArea) {
+    if (currentSettings.resolutionMode == RESOLUTION_MODE_SAFE_AREA || legacySafeArea) {
         resolution = RESOLUTION_TABLE_SAFE_AREA_INDEX;
     }
-    else if ([currentSettings.width intValue] == RESOLUTION_MATCH_DISPLAY_FULL || legacyFull) {
+    else if (currentSettings.resolutionMode == RESOLUTION_MODE_FULL || legacyFull) {
         resolution = RESOLUTION_TABLE_FULL_INDEX;
     }
-    else if (isCustomResolution(resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX])) {
+    else if ([self isCustomResolution:_resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX]]) {
         resolution = RESOLUTION_TABLE_CUSTOM_INDEX;
     }
     else {
         for (int i = 0; i < RESOLUTION_TABLE_SAFE_AREA_INDEX; i++) {
-            if ((int) resolutionTable[i].height == [currentSettings.height intValue]
-                && (int) resolutionTable[i].width == [currentSettings.width intValue]) {
+            if ((int) _resolutionTable[i].height == [currentSettings.height intValue]
+                && (int) _resolutionTable[i].width == [currentSettings.width intValue]) {
                 resolution = i;
                 break;
             }
@@ -246,12 +275,17 @@ BOOL isCustomResolution(CGSize res) {
     // Only show the 120 FPS option if we have a > 60-ish Hz display
     bool enable120Fps = false;
     if (@available(iOS 10.3, tvOS 10.3, *)) {
-        if ([UIScreen mainScreen].maximumFramesPerSecond > 62) {
+        UIWindow *window = [self activeWindow];
+        UIScreen *screen = window.windowScene.screen ?: window.screen ?: [UIScreen mainScreen];
+        if (screen.maximumFramesPerSecond > 62) {
             enable120Fps = true;
         }
     }
     if (!enable120Fps) {
         [self.framerateSelector removeSegmentAtIndex:2 animated:NO];
+        if (framerate >= 2) {
+            framerate = 1;
+        }
     }
 
     // Disable codec selector segments for unsupported codecs
@@ -409,11 +443,11 @@ BOOL isCustomResolution(CGSize res) {
         textField.borderStyle = UITextBorderStyleRoundedRect;
         textField.keyboardType = UIKeyboardTypeNumberPad;
         
-        if (resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX].width == 0) {
+        if (self->_resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX].width == 0) {
             textField.text = @"";
         }
         else {
-            textField.text = [NSString stringWithFormat:@"%d", (int) resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX].width];
+            textField.text = [NSString stringWithFormat:@"%d", (int) self->_resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX].width];
         }
     }];
 
@@ -423,11 +457,11 @@ BOOL isCustomResolution(CGSize res) {
         textField.borderStyle = UITextBorderStyleRoundedRect;
         textField.keyboardType = UIKeyboardTypeNumberPad;
         
-        if (resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX].height == 0) {
+        if (self->_resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX].height == 0) {
             textField.text = @"";
         }
         else {
-            textField.text = [NSString stringWithFormat:@"%d", (int) resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX].height];
+            textField.text = [NSString stringWithFormat:@"%d", (int) self->_resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX].height];
         }
     }];
 
@@ -465,7 +499,7 @@ BOOL isCustomResolution(CGSize res) {
         width &= ~1;
         height &= ~1;
 
-        resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX] = CGSizeMake(width, height);
+        self->_resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX] = CGSizeMake(width, height);
         [self updateBitrate];
         [self updateResolutionDisplayViewText];
         self->_lastSelectedResolutionIndex = [self.resolutionSelector selectedSegmentIndex];
@@ -566,20 +600,20 @@ BOOL isCustomResolution(CGSize res) {
     // because the 4k resolution can be removed
     BOOL lastSegmentSelected = [self.resolutionSelector selectedSegmentIndex] + 1 == [self.resolutionSelector numberOfSegments];
     if (lastSegmentSelected) {
-        return resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX].height;
+        return _resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX].height;
     }
 
-    return resolutionTable[[self.resolutionSelector selectedSegmentIndex]].height;
+    return _resolutionTable[[self.resolutionSelector selectedSegmentIndex]].height;
 }
 
 - (NSInteger) getChosenStreamWidth {
     // because the 4k resolution can be removed
     BOOL lastSegmentSelected = [self.resolutionSelector selectedSegmentIndex] + 1 == [self.resolutionSelector numberOfSegments];
     if (lastSegmentSelected) {
-        return resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX].width;
+        return _resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX].width;
     }
 
-    return resolutionTable[[self.resolutionSelector selectedSegmentIndex]].width;
+    return _resolutionTable[[self.resolutionSelector selectedSegmentIndex]].width;
 }
 
 - (void) saveSettings {
@@ -588,15 +622,16 @@ BOOL isCustomResolution(CGSize res) {
     NSInteger height = [self getChosenStreamHeight];
     NSInteger width = [self getChosenStreamWidth];
 
-    // Save the safe area and full screen options as special values, so they will
-    // match whichever display the stream is started on rather than this one
+    // Track whether the user chose a dynamic display-matching mode so it follows
+    // whichever display the stream starts on without overwriting width/height
+    ResolutionMode resolutionMode = RESOLUTION_MODE_FIXED;
     NSInteger selectedResolution = [self.resolutionSelector selectedSegmentIndex];
     BOOL lastSegmentSelected = selectedResolution + 1 == [self.resolutionSelector numberOfSegments];
     if (!lastSegmentSelected && selectedResolution == RESOLUTION_TABLE_SAFE_AREA_INDEX) {
-        width = height = RESOLUTION_MATCH_DISPLAY_SAFE_AREA;
+        resolutionMode = RESOLUTION_MODE_SAFE_AREA;
     }
     else if (!lastSegmentSelected && selectedResolution == RESOLUTION_TABLE_FULL_INDEX) {
-        width = height = RESOLUTION_MATCH_DISPLAY_FULL;
+        resolutionMode = RESOLUTION_MODE_FULL;
     }
 
     NSInteger onscreenControls = [self.onscreenControlSelector selectedSegmentIndex];
@@ -615,6 +650,7 @@ BOOL isCustomResolution(CGSize res) {
                            framerate:framerate
                               height:height
                                width:width
+                      resolutionMode:resolutionMode
                          audioConfig:2 // Stereo
                     onscreenControls:onscreenControls
                        optimizeGames:optimizeGames

@@ -635,11 +635,11 @@ static NSMutableSet* hostList;
         }
     }
     
-    if ([streamSettings.width intValue] == RESOLUTION_MATCH_DISPLAY_FULL ||
-        [streamSettings.width intValue] == RESOLUTION_MATCH_DISPLAY_SAFE_AREA) {
+    if (streamSettings.resolutionMode == RESOLUTION_MODE_FULL ||
+        streamSettings.resolutionMode == RESOLUTION_MODE_SAFE_AREA) {
         // Match the display we're about to stream on
         CGSize displayResolution = [Utils getDisplayResolutionForWindow:self.view.window
-                                                               safeArea:[streamSettings.width intValue] == RESOLUTION_MATCH_DISPLAY_SAFE_AREA];
+                                                               safeArea:streamSettings.resolutionMode == RESOLUTION_MODE_SAFE_AREA];
         _streamConfig.width = displayResolution.width;
         _streamConfig.height = displayResolution.height;
         Log(LOG_I, @"Matching display resolution: %dx%d", _streamConfig.width, _streamConfig.height);

@@ -68,11 +68,21 @@
             abort();
     }
     self.onscreenControls = [NSNumber numberWithInteger:OnScreenControlsLevelOff];
+    self.resolutionMode = RESOLUTION_MODE_FIXED;
 #else
     self.bitrate = settings.bitrate;
     self.framerate = settings.framerate;
     self.height = settings.height;
     self.width = settings.width;
+    self.resolutionMode = (ResolutionMode)settings.resolutionMode;
+    if (self.resolutionMode == RESOLUTION_MODE_FIXED) {
+        if ([self.width intValue] == -1) {
+            self.resolutionMode = RESOLUTION_MODE_FULL;
+        }
+        else if ([self.width intValue] == -2) {
+            self.resolutionMode = RESOLUTION_MODE_SAFE_AREA;
+        }
+    }
     self.audioConfig = settings.audioConfig;
     self.preferredCodec = settings.preferredCodec;
     self.useFramePacing = settings.useFramePacing;
