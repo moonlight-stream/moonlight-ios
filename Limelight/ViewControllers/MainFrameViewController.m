@@ -650,10 +650,10 @@ static NSMutableSet* hostList;
                             error = [error stringByAppendingString:@"\n\nYour device's network connection is blocking Moonlight. Streaming may not work while connected to this network."];
                         }
                         
-                        UIAlertController* hostNotFoundAlert = [UIAlertController alertControllerWithTitle:@"Add Host Manually" message:error preferredStyle:UIAlertControllerStyleAlert];
-                        [Utils addHelpOptionToDialog:hostNotFoundAlert];
-                        [hostNotFoundAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
                         dispatch_async(dispatch_get_main_queue(), ^{
+                            UIAlertController* hostNotFoundAlert = [UIAlertController alertControllerWithTitle:@"Add Host Manually" message:error preferredStyle:UIAlertControllerStyleAlert];
+                            [Utils addHelpOptionToDialog:hostNotFoundAlert];
+                            [hostNotFoundAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
                             [self hideLoadingFrame:^{
                                 [[self activeViewController] presentViewController:hostNotFoundAlert animated:YES completion:nil];
                             }];
@@ -867,12 +867,12 @@ static NSMutableSet* hostList;
 
                                                 // If it fails, display an error and stop the current operation
                                                 if (quitResponse.statusCode != 200) {
-                                                    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Quitting App Failed"
-                                                                                                message:@"Failed to quit app. If this app was started by "
-                                                             "another device, you'll need to quit from that device."
-                                                                                         preferredStyle:UIAlertControllerStyleAlert];
-                                                    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
                                                     dispatch_async(dispatch_get_main_queue(), ^{
+                                                        UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Quitting App Failed"
+                                                                                                    message:@"Failed to quit app. If this app was started by "
+                                                                 "another device, you'll need to quit from that device."
+                                                                                             preferredStyle:UIAlertControllerStyleAlert];
+                                                        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
                                                         [self updateAppsForHost:app.host];
                                                         [self hideLoadingFrame: ^{
                                                             [[self activeViewController] presentViewController:alert animated:YES completion:nil];
