@@ -11,7 +11,7 @@
 #include <openssl/x509.h>
 #include <OpenSSL/rand.h>
 
-static const int NUM_BITS = 2048;
+static const int NUM_BITS = 4096;
 static const int SERIAL = 0;
 static const int NUM_YEARS = 20;
 
