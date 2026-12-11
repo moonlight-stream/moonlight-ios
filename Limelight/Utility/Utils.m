@@ -152,13 +152,18 @@ NSString *const deviceName = @"roth";
         for (UIScene* scene in [UIApplication sharedApplication].connectedScenes) {
             if ([scene isKindOfClass:[UIWindowScene class]]) {
                 window = ((UIWindowScene*)scene).windows.firstObject;
-                break;
+                if (window != nil) {
+                    break;
+                }
             }
         }
     }
 
-    CGFloat width = window.bounds.size.width;
-    if (safeArea) {
+    UIScreen* screen = window.windowScene.screen ?: window.screen ?: [UIScreen mainScreen];
+    CGRect bounds = window != nil ? window.bounds : screen.bounds;
+
+    CGFloat width = bounds.size.width;
+    if (safeArea && window != nil) {
         // The video is centered, so leave room for the larger inset on both sides
         // (the insets are one-sided on displays like those of iPhone Duo)
         width -= 2 * MAX(window.safeAreaInsets.left, window.safeAreaInsets.right);
@@ -167,9 +172,10 @@ NSString *const deviceName = @"roth";
     // Use the native scale rather than the UI scale, so we match the physical pixels
     // of displays that downsample the UI (like the inner display of iPhone Duo, which
     // renders at 3x but has a 2670x1878 panel). Video encoders require even dimensions.
-    CGFloat nativeScale = (window.windowScene.screen ?: window.screen).nativeScale;
-    return CGSizeMake(lround(width * nativeScale) & ~1,
-                      lround(window.bounds.size.height * nativeScale) & ~1);
+    CGFloat nativeScale = screen.nativeScale > 0 ? screen.nativeScale : screen.scale;
+    NSInteger pixelWidth = MAX(256L, lround(width * nativeScale) & ~1L);
+    NSInteger pixelHeight = MAX(256L, lround(bounds.size.height * nativeScale) & ~1L);
+    return CGSizeMake(pixelWidth, pixelHeight);
 }
 
 @end
