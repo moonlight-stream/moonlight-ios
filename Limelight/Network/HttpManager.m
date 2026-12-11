@@ -48,6 +48,7 @@
 - (NSString*) uniqueId {
     return _uniqueId;
 }
+
 - (id) initWithHost:(TemporaryHost*) host {
     self = [self initWithAddress:host.activeAddress
                       httpsPort:host.httpsPort

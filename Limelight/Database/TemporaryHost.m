@@ -17,6 +17,7 @@
     self.appList = [[NSMutableSet alloc] init];
     self.currentGame = @"0";
     self.state = StateUnknown;
+    self.isNvidiaServerSoftware = YES;
     
     return self;
 }
@@ -33,6 +34,7 @@
     self.uuid = host.uuid;
     self.serverCodecModeSupport = host.serverCodecModeSupport;
     self.serverCert = host.serverCert;
+    self.isNvidiaServerSoftware = host.isNvidiaServerSoftware;
     
     // Older clients stored a non-URL-escaped IPv6 string. Try to detect that and fix it up.
     if (![self.ipv6Address containsString:@"["]) {
@@ -80,6 +82,7 @@
     parentHost.uuid = self.uuid;
     parentHost.serverCodecModeSupport = self.serverCodecModeSupport;
     parentHost.pairState = [NSNumber numberWithInt:self.pairState];
+    parentHost.isNvidiaServerSoftware = self.isNvidiaServerSoftware;
 }
 
 - (NSComparisonResult)compareName:(TemporaryHost *)other {

@@ -417,6 +417,7 @@ static NSMutableSet* hostList;
             } else {
                 // Update the host object with this data
                 [serverInfoResp populateHost:host];
+                [hMan setUseTrueUid:!host.isNvidiaServerSoftware];
                 if (host.pairState == PairStatePaired) {
                     Log(LOG_I, @"Already Paired");
                     [self alreadyPaired];
