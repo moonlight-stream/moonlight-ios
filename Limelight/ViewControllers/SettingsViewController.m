@@ -448,8 +448,7 @@ static const int bitrateTable[] = {
 
     [alertController addTextFieldWithConfigurationHandler:^(UITextField *textField) {
         textField.placeholder = @"Video Width";
-        textField.clearButtonMode = UITextFieldViewModeAlways;
-        textField.borderStyle = UITextBorderStyleRoundedRect;
+        textField.clearButtonMode = UITextFieldViewModeWhileEditing;
         textField.keyboardType = UIKeyboardTypeNumberPad;
         
         if (self->_resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX].width == 0) {
@@ -462,8 +461,7 @@ static const int bitrateTable[] = {
 
     [alertController addTextFieldWithConfigurationHandler:^(UITextField *textField) {
         textField.placeholder = @"Video Height";
-        textField.clearButtonMode = UITextFieldViewModeAlways;
-        textField.borderStyle = UITextBorderStyleRoundedRect;
+        textField.clearButtonMode = UITextFieldViewModeWhileEditing;
         textField.keyboardType = UIKeyboardTypeNumberPad;
         
         if (self->_resolutionTable[RESOLUTION_TABLE_CUSTOM_INDEX].height == 0) {
