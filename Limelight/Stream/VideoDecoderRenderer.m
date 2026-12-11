@@ -391,12 +391,18 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
             break;
     }
     
-    if (contentLightLevelInfo) {
-        SET_EXTENSION(kCMFormatDescriptionExtension_ContentLightLevelInfo, contentLightLevelInfo);
+    NSData *cll, *mdcv;
+    @synchronized (self) {
+        cll = contentLightLevelInfo;
+        mdcv = masteringDisplayColorVolume;
     }
     
-    if (masteringDisplayColorVolume) {
-        SET_EXTENSION(kCMFormatDescriptionExtension_MasteringDisplayColorVolume, masteringDisplayColorVolume);
+    if (cll) {
+        SET_EXTENSION(kCMFormatDescriptionExtension_ContentLightLevelInfo, cll);
+    }
+    
+    if (mdcv) {
+        SET_EXTENSION(kCMFormatDescriptionExtension_MasteringDisplayColorVolume, mdcv);
     }
     
     NSData* av1cData = [self getAv1CodecConfigurationBox:frameData];
@@ -505,12 +511,18 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
             
             NSMutableDictionary* videoFormatParams = [[NSMutableDictionary alloc] init];
             
-            if (contentLightLevelInfo) {
-                [videoFormatParams setObject:contentLightLevelInfo forKey:(__bridge NSString*)kCMFormatDescriptionExtension_ContentLightLevelInfo];
+            NSData *cll, *mdcv;
+            @synchronized (self) {
+                cll = contentLightLevelInfo;
+                mdcv = masteringDisplayColorVolume;
             }
             
-            if (masteringDisplayColorVolume) {
-                [videoFormatParams setObject:masteringDisplayColorVolume forKey:(__bridge NSString*)kCMFormatDescriptionExtension_MasteringDisplayColorVolume];
+            if (cll) {
+                [videoFormatParams setObject:cll forKey:(__bridge NSString*)kCMFormatDescriptionExtension_ContentLightLevelInfo];
+            }
+            
+            if (mdcv) {
+                [videoFormatParams setObject:mdcv forKey:(__bridge NSString*)kCMFormatDescriptionExtension_MasteringDisplayColorVolume];
             }
             
             status = CMVideoFormatDescriptionCreateFromHEVCParameterSets(kCFAllocatorDefault,
@@ -676,14 +688,20 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
         mdcv.luminance_min = __builtin_bswap32(hdrMetadata.minDisplayLuminance);
 
         NSData* newMdcv = [NSData dataWithBytes:&mdcv length:sizeof(mdcv)];
-        if (masteringDisplayColorVolume == nil || ![newMdcv isEqualToData:masteringDisplayColorVolume]) {
-            masteringDisplayColorVolume = newMdcv;
-            metadataChanged = YES;
+        @synchronized (self) {
+            if (masteringDisplayColorVolume == nil || ![newMdcv isEqualToData:masteringDisplayColorVolume]) {
+                masteringDisplayColorVolume = newMdcv;
+                metadataChanged = YES;
+            }
         }
     }
-    else if (masteringDisplayColorVolume != nil) {
-        masteringDisplayColorVolume = nil;
-        metadataChanged = YES;
+    else {
+        @synchronized (self) {
+            if (masteringDisplayColorVolume != nil) {
+                masteringDisplayColorVolume = nil;
+                metadataChanged = YES;
+            }
+        }
     }
     
     if (hasMetadata && hdrMetadata.maxContentLightLevel != 0 && hdrMetadata.maxFrameAverageLightLevel != 0) {
@@ -697,14 +715,20 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
         cll.max_frame_average_light_level = __builtin_bswap16(hdrMetadata.maxFrameAverageLightLevel);
 
         NSData* newCll = [NSData dataWithBytes:&cll length:sizeof(cll)];
-        if (contentLightLevelInfo == nil || ![newCll isEqualToData:contentLightLevelInfo]) {
-            contentLightLevelInfo = newCll;
-            metadataChanged = YES;
+        @synchronized (self) {
+            if (contentLightLevelInfo == nil || ![newCll isEqualToData:contentLightLevelInfo]) {
+                contentLightLevelInfo = newCll;
+                metadataChanged = YES;
+            }
         }
     }
-    else if (contentLightLevelInfo != nil) {
-        contentLightLevelInfo = nil;
-        metadataChanged = YES;
+    else {
+        @synchronized (self) {
+            if (contentLightLevelInfo != nil) {
+                contentLightLevelInfo = nil;
+                metadataChanged = YES;
+            }
+        }
     }
     
     // If the metadata changed, request an IDR frame to re-create the CMVideoFormatDescription
