@@ -940,8 +940,10 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
             limeController.gamepad = controller;
 
             // If this is player 0, it shares state with the OSC
-            limeController.mergedWithController = _oscController;
-            _oscController.mergedWithController = limeController;
+            if (i == 0) {
+                limeController.mergedWithController = _oscController;
+                _oscController.mergedWithController = limeController;
+            }
             
             if (controller.extendedGamepad != nil &&
                 controller.extendedGamepad.buttonOptions != nil) {
