@@ -49,6 +49,7 @@
                             timeoutMs:(uint32_t)timeoutMs
                            pinnedCert:(NSData*)pinnedCert
                                 error:(NSError**)error;
+- (void) cancel;
 
 @end
 

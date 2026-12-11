@@ -37,6 +37,8 @@
     
     TemporaryHost *_host; // May be nil
     NSString* _baseHTTPSURL;
+    NSURLSession* _activeSession;
+    BOOL _cancelled;
 }
 
 + (NSData*) fixXmlVersion:(NSData*) xmlData {
@@ -193,7 +195,132 @@
     return YES;
 }
 
+- (void) cancel {
+    NSURLSession* sessionToCancel = nil;
+    @synchronized (self) {
+        _cancelled = YES;
+        sessionToCancel = _activeSession;
+    }
+    [sessionToCancel invalidateAndCancel];
+}
+
+- (BOOL) isCancelled {
+    @synchronized (self) {
+        return _cancelled;
+    }
+}
+
++ (NSError*) cancelledError {
+    return [NSError errorWithDomain:NSURLErrorDomain
+                               code:NSURLErrorCancelled
+                           userInfo:@{NSLocalizedDescriptionKey: @"Request cancelled"}];
+}
+
+- (NSData*) executeUrlRequest:(NSURLRequest*)urlRequest
+                sessionConfig:(NSURLSessionConfiguration*)sessionConfig
+                 isRawRequest:(BOOL)isRawRequest
+                   pinnedCert:(NSData*)pinnedCert
+                  renewedCert:(NSData**)outRenewedCert
+                        error:(NSError**)outError {
+    if (outRenewedCert != NULL) {
+        *outRenewedCert = nil;
+    }
+
+    if ([self isCancelled]) {
+        if (outError != NULL) {
+            *outError = [HttpManager cancelledError];
+        }
+        return nil;
+    }
+
+    __block NSData* requestResp = nil;
+    __block NSError* respError = nil;
+    __block dispatch_semaphore_t requestLock = dispatch_semaphore_create(0);
+
+    _isRawRequest = isRawRequest;
+    _requestPinnedCert = pinnedCert;
+    _renewedServerCert = nil;
+    _requestCertMismatch = NO;
+
+    NSURLSession* urlSession = [NSURLSession sessionWithConfiguration:sessionConfig delegate:self delegateQueue:nil];
+    NSURLSessionDataTask* task = [urlSession dataTaskWithRequest:urlRequest completionHandler:^(NSData * __nullable data, NSURLResponse * __nullable response, NSError * __nullable taskError) {
+        if (taskError != NULL) {
+            Log(LOG_D, @"Connection error: %@", taskError);
+            respError = taskError;
+        }
+        else {
+            Log(LOG_D, @"Received response: %@", response);
+            requestResp = data;
+        }
+
+        dispatch_semaphore_signal(requestLock);
+    }];
+
+    BOOL cancelled = NO;
+    @synchronized (self) {
+        if (_cancelled) {
+            cancelled = YES;
+        } else {
+            _activeSession = urlSession;
+            [task resume];
+        }
+    }
+    if (cancelled) {
+        [urlSession invalidateAndCancel];
+        _isRawRequest = NO;
+        _requestPinnedCert = nil;
+        _renewedServerCert = nil;
+        _requestCertMismatch = NO;
+        if (outError != NULL) {
+            *outError = [HttpManager cancelledError];
+        }
+        return nil;
+    }
+
+    dispatch_semaphore_wait(requestLock, DISPATCH_TIME_FOREVER);
+    @synchronized (self) {
+        if (_activeSession == urlSession) {
+            _activeSession = nil;
+        }
+    }
+    [urlSession invalidateAndCancel];
+
+    BOOL certMismatch = _requestCertMismatch;
+    NSData* renewedCert = _renewedServerCert;
+    _isRawRequest = NO;
+    _requestPinnedCert = nil;
+    _renewedServerCert = nil;
+    _requestCertMismatch = NO;
+
+    if (respError != nil) {
+        if (certMismatch) {
+            respError = [NSError errorWithDomain:NSURLErrorDomain
+                                            code:NSURLErrorServerCertificateUntrusted
+                                        userInfo:@{NSLocalizedDescriptionKey: @"Server certificate mismatch"}];
+        }
+        if (outError != NULL) {
+            *outError = respError;
+        }
+        return nil;
+    }
+
+    if (outRenewedCert != NULL) {
+        *outRenewedCert = renewedCert;
+    }
+
+    return requestResp != nil ? requestResp : [NSData data];
+}
+
 - (void) executeRequestSynchronously:(HttpRequest*)request {
+    if ([self isCancelled]) {
+        if (request.response) {
+            NSError* cancelError = [HttpManager cancelledError];
+            request.response.statusCode = cancelError.code;
+            request.response.statusMessage = cancelError.localizedDescription;
+        }
+        return;
+    }
+
     // This is a special case to handle failure of HTTPS port fetching
     if (!request.request) {
         if (request.response) {
@@ -204,54 +331,17 @@
         return;
     }
 
-    __block NSData* requestResp = nil;
-    __block NSError* respError = nil;
-    __block dispatch_semaphore_t requestLock = dispatch_semaphore_create(0);
-    
-    _isRawRequest = NO;
-    _requestPinnedCert = nil;
-    _renewedServerCert = nil;
-    _requestCertMismatch = NO;
-    
     Log(LOG_D, @"Making Request: %@", request);
-    NSURLSession* urlSession = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration] delegate:self delegateQueue:nil];
-    [[urlSession dataTaskWithRequest:request.request completionHandler:^(NSData * __nullable data, NSURLResponse * __nullable response, NSError * __nullable error) {
-        
-        if (error != NULL) {
-            Log(LOG_D, @"Connection error: %@", error);
-            respError = error;
-        }
-        else {
-            Log(LOG_D, @"Received response: %@", response);
-
-            if (data != NULL) {
-                Log(LOG_D, @"\n\nReceived data: %@\n\n", [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]);
-                if ([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] != nil) {
-                    requestResp = [HttpManager fixXmlVersion:data];
-                } else {
-                    requestResp = data;
-                }
-            }
-        }
-        
-        dispatch_semaphore_signal(requestLock);
-    }] resume];
+    NSData* renewedCert = nil;
+    NSError* respError = nil;
+    NSData* requestResp = [self executeUrlRequest:request.request
+                                    sessionConfig:[NSURLSessionConfiguration ephemeralSessionConfiguration]
+                                     isRawRequest:NO
+                                       pinnedCert:nil
+                                      renewedCert:&renewedCert
+                                            error:&respError];
     
-    dispatch_semaphore_wait(requestLock, DISPATCH_TIME_FOREVER);
-    [urlSession invalidateAndCancel];
-    
-    BOOL certMismatch = _requestCertMismatch;
-    NSData* renewedCert = _renewedServerCert;
-    _renewedServerCert = nil;
-    _requestCertMismatch = NO;
-    
-    if (respError != nil && certMismatch) {
-        respError = [NSError errorWithDomain:NSURLErrorDomain
-                                        code:NSURLErrorServerCertificateUntrusted
-                                    userInfo:@{NSLocalizedDescriptionKey: @"Server certificate mismatch"}];
-    }
-    
-    if (!respError && renewedCert != nil && _serverCert != nil) {
+    if (requestResp != nil && renewedCert != nil && _serverCert != nil) {
         Log(LOG_I, @"Updating pinned server certificate after same-key renewal for %@", _hostAddress);
         _serverCert = renewedCert;
         if (_host != nil) {
@@ -263,7 +353,14 @@
         }
     }
     
-    if (!respError && request.response) {
+    if (requestResp != nil && request.response) {
+        if (requestResp.length > 0) {
+            NSString* dataString = [[NSString alloc] initWithData:requestResp encoding:NSUTF8StringEncoding];
+            Log(LOG_D, @"\n\nReceived data: %@\n\n", dataString);
+            if (dataString != nil) {
+                requestResp = [HttpManager fixXmlVersion:requestResp];
+            }
+        }
         [request.response populateWithData:requestResp];
         
         // If the fallback error code was detected, issue the fallback request
@@ -289,12 +386,23 @@
                             timeoutMs:(uint32_t)timeoutMs
                            pinnedCert:(NSData*)pinnedCert
                                 error:(NSError**)error {
+    if ([self isCancelled]) {
+        if (error != NULL) {
+            *error = [HttpManager cancelledError];
+        }
+        return nil;
+    }
+
     if (useHttps) {
         if (![self ensureHttpsUrlPopulated:NO]) {
             if (error != NULL) {
-                *error = [NSError errorWithDomain:NSURLErrorDomain
-                                             code:NSURLErrorCannotConnectToHost
-                                         userInfo:@{NSLocalizedDescriptionKey: @"Host is unreachable"}];
+                if ([self isCancelled]) {
+                    *error = [HttpManager cancelledError];
+                } else {
+                    *error = [NSError errorWithDomain:NSURLErrorDomain
+                                                 code:NSURLErrorCannotConnectToHost
+                                             userInfo:@{NSLocalizedDescriptionKey: @"Host is unreachable"}];
+                }
             }
             return nil;
         }
@@ -338,52 +446,13 @@
         request.HTTPMethod = @"GET";
     }
 
-    __block NSData* requestResp = nil;
-    __block NSError* respError = nil;
-    __block dispatch_semaphore_t requestLock = dispatch_semaphore_create(0);
-
-    _isRawRequest = YES;
-    _requestPinnedCert = useHttps ? pinnedCert : nil;
-    _renewedServerCert = nil;
-    _requestCertMismatch = NO;
-
     Log(LOG_D, @"Making raw request: %@", url);
-    NSURLSession* urlSession = [NSURLSession sessionWithConfiguration:sessionConfig delegate:self delegateQueue:nil];
-    [[urlSession dataTaskWithRequest:request completionHandler:^(NSData * __nullable data, NSURLResponse * __nullable response, NSError * __nullable taskError) {
-        if (taskError != NULL) {
-            Log(LOG_D, @"Connection error: %@", taskError);
-            respError = taskError;
-        }
-        else {
-            Log(LOG_D, @"Received response: %@", response);
-            requestResp = data;
-        }
-
-        dispatch_semaphore_signal(requestLock);
-    }] resume];
-
-    dispatch_semaphore_wait(requestLock, DISPATCH_TIME_FOREVER);
-    [urlSession invalidateAndCancel];
-
-    BOOL certMismatch = _requestCertMismatch;
-    _isRawRequest = NO;
-    _requestPinnedCert = nil;
-    _renewedServerCert = nil;
-    _requestCertMismatch = NO;
-
-    if (respError != nil) {
-        if (certMismatch) {
-            respError = [NSError errorWithDomain:NSURLErrorDomain
-                                            code:NSURLErrorServerCertificateUntrusted
-                                        userInfo:@{NSLocalizedDescriptionKey: @"Server certificate mismatch"}];
-        }
-        if (error != NULL) {
-            *error = respError;
-        }
-        return nil;
-    }
-
-    return requestResp != nil ? requestResp : [NSData data];
+    return [self executeUrlRequest:request
+                     sessionConfig:sessionConfig
+                      isRawRequest:YES
+                        pinnedCert:(useHttps ? pinnedCert : nil)
+                       renewedCert:NULL
+                             error:error];
 }
 
 - (NSURLRequest*) createRequestFromString:(NSString*) urlString timeout:(int)timeout {
