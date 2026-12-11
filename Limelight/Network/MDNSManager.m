@@ -148,7 +148,7 @@ static NSString* NV_SERVICE_TYPE = @"_nvstream._tcp";
         }
         
         uint8_t* addrBytes = sin6->sin6_addr.s6_addr;
-        uint8_t prefix[2];
+        uint8_t prefix[4];
         
         // 2002::/16
         prefix[0] = 0x20;
@@ -161,6 +161,8 @@ static NSString* NV_SERVICE_TYPE = @"_nvstream._tcp";
         // 2001::/32
         prefix[0] = 0x20;
         prefix[1] = 0x01;
+        prefix[2] = 0x00;
+        prefix[3] = 0x00;
         if ([MDNSManager isAddress:addrBytes inSubnet:prefix netmask:32]) {
             Log(LOG_I, @"Ignoring Teredo address: %@", [MDNSManager sockAddrToString:addrData]);
             continue;
