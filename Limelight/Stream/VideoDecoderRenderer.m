@@ -399,11 +399,18 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
         SET_EXTENSION(kCMFormatDescriptionExtension_MasteringDisplayColorVolume, masteringDisplayColorVolume);
     }
     
+    NSData* av1cData = [self getAv1CodecConfigurationBox:frameData];
+    if (av1cData == nil) {
+        ff_cbs_fragment_free(&cbsFrag);
+        ff_cbs_close(&cbsCtx);
+        return nil;
+    }
+    
     // Referenced the VP9 code in Chrome that performs a similar function
     // https://source.chromium.org/chromium/chromium/src/+/main:media/gpu/mac/vt_config_util.mm;drc=977dc02c431b4979e34c7792bc3d646f649dacb4;l=155
     extensions[(__bridge NSString*)kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms] =
     @{
-        @"av1C" : [self getAv1CodecConfigurationBox:frameData],
+        @"av1C" : av1cData,
     };
     extensions[@"BitsPerComponent"] = @(bitstreamCtx->bit_depth);
     
