@@ -191,7 +191,7 @@ static float L3_Y;
 // fold of iPhone Duo's inner display. Divisions are only active while partially folded.
 - (NSArray<NSValue*>*) getDivisionFrames {
     NSMutableArray<NSValue*>* frames = [[NSMutableArray alloc] init];
-#if defined(__IPHONE_27_1) && !TARGET_OS_TV
+#if !TARGET_OS_TV
     if (@available(iOS 27.1, *)) {
         for (UIViewReservedRegion* region in [_view reservedRegionsOfKind:[UIViewReservedRegionKind divisionRegionKind]]) {
             if (!CGRectIsEmpty(region.frame)) {

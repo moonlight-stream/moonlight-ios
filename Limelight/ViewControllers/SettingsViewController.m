@@ -289,10 +289,7 @@ static const int bitrateTable[] = {
     }
 
     // Disable codec selector segments for unsupported codecs
-#if defined(__IPHONE_16_0) || defined(__TVOS_16_0)
-    if (!VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1))
-#endif
-    {
+    if (!VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)) {
         [self.codecSelector removeSegmentAtIndex:2 animated:NO];
     }
     if (!VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)) {

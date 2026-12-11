@@ -765,13 +765,11 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     return YES;
 }
 
-#if defined(__IPHONE_27_1) && !TARGET_OS_TV
 - (UIVerticalBarBehavior)preferredVerticalBarBehavior API_AVAILABLE(ios(27.1)) {
     // The stream is fullscreen video, so keep the vertical bar on
     // displays like the inner display of iPhone Duo out of the way
     return UIVerticalBarBehaviorDisabled;
 }
-#endif
 
 - (BOOL)prefersPointerLocked {
     // Pointer lock breaks the UIKit mouse APIs, which is a problem because
