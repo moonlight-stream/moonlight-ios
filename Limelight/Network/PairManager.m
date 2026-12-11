@@ -8,7 +8,6 @@
 
 #import "PairManager.h"
 #import "CryptoManager.h"
-#import "Utils.h"
 #import "HttpResponse.h"
 #import "HttpRequest.h"
 #import "ServerInfoResponse.h"
@@ -92,12 +91,25 @@
         return;
     }
 
+    __block NSString* deviceName = nil;
+    if ([NSThread isMainThread]) {
+        deviceName = [UIDevice currentDevice].name;
+    } else {
+        dispatch_sync(dispatch_get_main_queue(), ^{
+            deviceName = [UIDevice currentDevice].name;
+        });
+    }
+    
+    // The device name must be suitably escaped for inclusion in a URL query parameter
+    NSCharacterSet* allowedCharacters = [NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"];
+    NSString* encodedDeviceName = [deviceName stringByAddingPercentEncodingWithAllowedCharacters:allowedCharacters];
+
     PAIRING_CONFIG config = { 0 };
     config.pin = [PIN UTF8String];
     config.clientCertPem = [clientCertPem UTF8String];
     config.clientKeyPem = [clientKeyPem UTF8String];
     config.uniqueId = NULL;
-    config.clientDeviceName = [deviceName UTF8String];
+    config.clientDeviceName = [encodedDeviceName UTF8String];
     config.appVersion = [appVersion UTF8String];
 
     PPAIRING_CONTEXT ctx = LiAllocatePairingContext(&config);

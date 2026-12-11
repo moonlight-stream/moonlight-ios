@@ -20,8 +20,6 @@ typedef NS_ENUM(int, State) {
     StateOnline
 };
 
-FOUNDATION_EXPORT NSString *const deviceName;
-
 + (NSData*) randomBytes:(NSInteger)length;
 + (NSString*) bytesToHex:(NSData*)data;
 + (NSData*) hexToBytes:(NSString*) hex;
