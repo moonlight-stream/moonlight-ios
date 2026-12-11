@@ -145,7 +145,8 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
         
         if (framePacing) {
             // Calculate the actual display refresh rate
-            double displayRefreshRate = 1 / (_displayLink.targetTimestamp - _displayLink.timestamp);
+            CFTimeInterval frameDuration = _displayLink.targetTimestamp - _displayLink.timestamp;
+            double displayRefreshRate = frameDuration > 0 ? (1.0 / frameDuration) : 0.0;
             
             // Only pace frames if the display refresh rate is >= 90% of our stream frame rate.
             // Battery saver, accessibility settings, or device thermals can cause the actual
