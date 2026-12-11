@@ -159,29 +159,42 @@ static float L3_Y;
 
 - (void) updateControlArea {
     _largeScreen = [self isLargeScreen];
-    _controlArea = CGRectMake(0, 0, _view.frame.size.width, _view.frame.size.height);
+    _controlArea = CGRectMake(0, 0, _view.bounds.size.width, _view.bounds.size.height);
     if (_largeScreen)
     {
         // Cut down the control area on large screens so the controls are more reachable
-        _controlArea.size.height = _view.frame.size.height / 2.0;
-        _controlArea.origin.y = _view.frame.size.height - _controlArea.size.height;
+        _controlArea.size.height = _view.bounds.size.height / 2.0;
+        _controlArea.origin.y = _view.bounds.size.height - _controlArea.size.height;
     }
     else
     {
         _controlArea.origin.x = _controlArea.size.width * EDGE_WIDTH;
         _controlArea.size.width -= _controlArea.origin.x * 2;
     }
+
+    for (NSValue* value in _divisionFrames) {
+        CGRect regionFrame = value.CGRectValue;
+        if (regionFrame.size.width >= regionFrame.size.height) {
+            // Horizontal fold (e.g. tabletop / clamshell posture): keep controls on the lower half
+            CGFloat lowerTop = CGRectGetMaxY(regionFrame);
+            CGFloat lowerHeight = _view.bounds.size.height - lowerTop;
+            if (lowerHeight >= 160.0) {
+                _controlArea.origin.y = lowerTop;
+                _controlArea.size.height = lowerHeight;
+                break;
+            }
+        }
+    }
 }
 
-// Returns the frames of the active vertical division regions of our view, like the
+// Returns the frames of the active division regions of our view, like the
 // fold of iPhone Duo's inner display. Divisions are only active while partially folded.
 - (NSArray<NSValue*>*) getDivisionFrames {
     NSMutableArray<NSValue*>* frames = [[NSMutableArray alloc] init];
 #if defined(__IPHONE_27_1) && !TARGET_OS_TV
     if (@available(iOS 27.1, *)) {
         for (UIViewReservedRegion* region in [_view reservedRegionsOfKind:[UIViewReservedRegionKind divisionRegionKind]]) {
-            // We only move controls horizontally, so ignore horizontal divisions
-            if (region.frame.size.height > region.frame.size.width) {
+            if (!CGRectIsEmpty(region.frame)) {
                 [frames addObject:[NSValue valueWithCGRect:region.frame]];
             }
         }
@@ -235,6 +248,9 @@ static float L3_Y;
 - (float) xAvoidingDivisions:(float)x width:(float)width {
     for (NSValue* value in _divisionFrames) {
         CGRect regionFrame = value.CGRectValue;
+        if (regionFrame.size.height <= regionFrame.size.width) {
+            continue;
+        }
         if (x + width / 2 > CGRectGetMinX(regionFrame) && x - width / 2 < CGRectGetMaxX(regionFrame)) {
             // Move the control to whichever side of the division its center is on
             if (x < CGRectGetMidX(regionFrame)) {
