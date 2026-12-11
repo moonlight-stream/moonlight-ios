@@ -25,11 +25,12 @@
 }
 
 - (UIViewController*) activeViewController {
-    UIWindow *window = self.view.window ?: [UIApplication sharedApplication].keyWindow;
+    UIWindow *window = self.view.window;
     if (window == nil) {
         for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
             if ([scene isKindOfClass:[UIWindowScene class]]) {
-                window = ((UIWindowScene*)scene).windows.firstObject;
+                UIWindowScene *windowScene = (UIWindowScene*)scene;
+                window = windowScene.keyWindow ?: windowScene.windows.firstObject;
                 if (window != nil) {
                     break;
                 }

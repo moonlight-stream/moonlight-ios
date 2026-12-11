@@ -77,7 +77,19 @@ static const int bitrateTable[] = {
 }
 
 - (UIWindow *)activeWindow {
-    return self.view.window ?: ((AppDelegate *)[UIApplication sharedApplication].delegate).window ?: UIApplication.sharedApplication.windows.firstObject;
+    UIWindow *window = self.view.window ?: ((AppDelegate *)[UIApplication sharedApplication].delegate).window;
+    if (window == nil) {
+        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+            if ([scene isKindOfClass:[UIWindowScene class]]) {
+                UIWindowScene *windowScene = (UIWindowScene*)scene;
+                window = windowScene.keyWindow ?: windowScene.windows.firstObject;
+                if (window != nil) {
+                    break;
+                }
+            }
+        }
+    }
+    return window;
 }
 
 // The safe area and full screen resolutions depend on the display we're

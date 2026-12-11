@@ -443,11 +443,12 @@ static NSMutableSet* hostList;
 }
 
 - (UIViewController*) activeViewController {
-    UIWindow *window = self.view.window ?: [UIApplication sharedApplication].keyWindow;
+    UIWindow *window = self.view.window;
     if (window == nil) {
         for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
             if ([scene isKindOfClass:[UIWindowScene class]]) {
-                window = ((UIWindowScene*)scene).windows.firstObject;
+                UIWindowScene *windowScene = (UIWindowScene*)scene;
+                window = windowScene.keyWindow ?: windowScene.windows.firstObject;
                 if (window != nil) {
                     break;
                 }
@@ -1367,7 +1368,7 @@ static NSMutableSet* hostList;
     
     CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
     CGContextRef imageContext =  CGBitmapContextCreate(NULL, width, height, 8, width * 4, colorSpace,
-                                                       kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+                                                       (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
     CGColorSpaceRelease(colorSpace);
 
     CGContextDrawImage(imageContext, CGRectMake(0, 0, width, height), cgImage);
@@ -1479,12 +1480,6 @@ static NSMutableSet* hostList;
     [textField resignFirstResponder];
     return YES;
 }
-
-#if !TARGET_OS_TV
-- (BOOL)shouldAutorotate {
-    return YES;
-}
-#endif
 
 - (void) disableNavigation {
     self.navigationController.navigationBar.topItem.rightBarButtonItem.enabled = NO;
