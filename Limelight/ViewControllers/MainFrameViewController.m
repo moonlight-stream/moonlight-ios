@@ -128,11 +128,52 @@ static NSMutableSet* hostList;
 
 - (void)enableUpButton {
 #if !TARGET_OS_TV
-    [self->_upButton setTitle:@"Select New Host"];
+    [self->_upButton setTitle:@"Hosts"];
     if (@available(iOS 16.0, *)) {
         self->_upButton.hidden = NO;
     }
 #endif
+}
+
+- (void)configureNavigationBarAppearance {
+    UINavigationBar *navigationBar = self.navigationController.navigationBar;
+    navigationBar.translucent = YES;
+    navigationBar.tintColor = [UIColor whiteColor];
+
+#if !TARGET_OS_TV
+    // MainFrameViewController uses a dark background even when the system is in
+    // Light Mode, so keep the navigation bar in Dark Mode for legibility and
+    // dark translucent/Liquid Glass styling.
+    navigationBar.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+
+    UINavigationBarAppearance *appearance = [[UINavigationBarAppearance alloc] init];
+    [appearance configureWithDefaultBackground];
+    appearance.backgroundEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterialDark];
+    // Match Moonlight's dark charcoal palette (#1F2124) with translucency so the
+    // bar stays clearly distinct from the gray canvas on both Hosts and App Grid.
+    appearance.backgroundColor = [UIColor colorWithRed:0.122 green:0.129 blue:0.141 alpha:0.85];
+    appearance.shadowColor = [UIColor colorWithWhite:1.0 alpha:0.15];
+    appearance.titleTextAttributes = @{ NSForegroundColorAttributeName: [UIColor whiteColor] };
+
+    navigationBar.standardAppearance = appearance;
+    navigationBar.compactAppearance = appearance;
+    navigationBar.scrollEdgeAppearance = appearance;
+    if (@available(iOS 15.0, *)) {
+        navigationBar.compactScrollEdgeAppearance = appearance;
+    }
+#else
+    // tvOS doesn't support UINavigationBarAppearance
+    navigationBar.barTintColor = [UIColor colorWithRed:0.122 green:0.129 blue:0.141 alpha:1.0];
+    navigationBar.titleTextAttributes = @{ NSForegroundColorAttributeName: [UIColor whiteColor] };
+#endif
+}
+
+- (CGRect)hostScrollViewFrame {
+    // With a translucent navigation bar, the collection view extends full-screen
+    // and its top adjustedContentInset places content y=0 right below the bar.
+    UIEdgeInsets safeAreaInsets = self.view.safeAreaInsets;
+    CGFloat height = MAX(0, self.view.bounds.size.height - safeAreaInsets.top - safeAreaInsets.bottom);
+    return CGRectMake(0, 0, self.view.bounds.size.width, height);
 }
 
 - (void)updateTitle {
@@ -310,6 +351,7 @@ static NSMutableSet* hostList;
     [self disableUpButton];
     
     [self.collectionView reloadData];
+    [self.collectionView setContentOffset:CGPointMake(0, -self.collectionView.adjustedContentInset.top) animated:NO];
     [self.view addSubview:hostScrollView];
 }
 
@@ -959,6 +1001,7 @@ static NSMutableSet* hostList;
     
     [self adjustScrollViewForSafeArea:self.collectionView];
     [self adjustScrollViewForSafeArea:self->hostScrollView];
+    [self.view setNeedsLayout];
 }
 
 - (void)viewDidLayoutSubviews {
@@ -966,7 +1009,7 @@ static NSMutableSet* hostList;
 
     // Our view can change size (like when an iPhone Duo is folded or unfolded),
     // so keep the host list sized to it and lay the hosts out again if it changes.
-    CGRect hostFrame = CGRectMake(0, self.navigationController.navigationBar.frame.origin.y + self.navigationController.navigationBar.frame.size.height, self.view.frame.size.width, self.view.frame.size.height / 2);
+    CGRect hostFrame = [self hostScrollViewFrame];
     if (hostScrollView != nil && !CGRectEqualToRect(hostScrollView.frame, hostFrame)) {
         hostScrollView.frame = hostFrame;
         [self updateHosts];
@@ -1004,6 +1047,16 @@ static NSMutableSet* hostList;
 - (void)viewDidLoad
 {
     [super viewDidLoad];
+
+    [self configureNavigationBarAppearance];
+#if TARGET_OS_TV
+    UIImageSymbolConfiguration *settingsIconConfig = [UIImageSymbolConfiguration configurationWithPointSize:40 weight:UIImageSymbolWeightMedium];
+    _settingsButton.image = [UIImage systemImageNamed:@"gearshape" withConfiguration:settingsIconConfig];
+#else
+    _settingsButton.image = [UIImage systemImageNamed:@"gearshape"];
+#endif
+    _settingsButton.title = nil;
+    _settingsButton.accessibilityLabel = @"Settings";
         
 #if !TARGET_OS_TV
     // Set the side bar button action. When it's tapped, it'll show the sidebar.
@@ -1026,9 +1079,9 @@ static NSMutableSet* hostList;
     self.revealViewController.bounceBackOnOverdraw = NO;
 
     // The navigation bar can sit below a reserved area at the top of the screen even
-    // with the status bar hidden (like on iPhone Duo), so fill that area with the bar
-    // color instead of leaving a black band above the bar.
-    self.navigationController.view.backgroundColor = self.navigationController.navigationBar.barTintColor;
+    // with the status bar hidden (like on iPhone Duo), so fill that area with the
+    // navigation bar color instead of leaving a black band above the bar.
+    self.navigationController.view.backgroundColor = [UIColor colorWithRed:0.122 green:0.129 blue:0.141 alpha:1.0];
 #else
     // The settings button will direct the user into the Settings app on tvOS
     [_settingsButton setTarget:self];
@@ -1041,8 +1094,6 @@ static NSMutableSet* hostList;
     _menuRecognizer = [[UITapGestureRecognizer alloc] init];
     [_menuRecognizer addTarget:self action: @selector(showHostSelectionView)];
     _menuRecognizer.allowedPressTypes = [[NSArray alloc] initWithObjects:[NSNumber numberWithLong:UIPressTypeMenu], nil];
-    
-    self.navigationController.navigationBar.titleTextAttributes = [NSDictionary dictionaryWithObject:[UIColor whiteColor] forKey:NSForegroundColorAttributeName];
 #endif
     
     _loadingFrame = [self.storyboard instantiateViewControllerWithIdentifier:@"loadingFrame"];
@@ -1066,7 +1117,8 @@ static NSMutableSet* hostList;
     _boxArtCache = [[NSCache alloc] init];
         
     hostScrollView = [[ComputerScrollView alloc] init];
-    hostScrollView.frame = CGRectMake(0, self.navigationController.navigationBar.frame.origin.y + self.navigationController.navigationBar.frame.size.height, self.view.frame.size.width, self.view.frame.size.height / 2);
+    hostScrollView.frame = [self hostScrollViewFrame];
+    hostScrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     [hostScrollView setShowsHorizontalScrollIndicator:NO];
     hostScrollView.delaysContentTouches = NO;
     
@@ -1188,11 +1240,6 @@ static NSMutableSet* hostList;
 #endif
     
     [self.navigationController setNavigationBarHidden:NO animated:YES];
-    
-    // Hide 1px border line
-    UIImage* fakeImage = [[UIImage alloc] init];
-    [self.navigationController.navigationBar setShadowImage:fakeImage];
-    [self.navigationController.navigationBar setBackgroundImage:fakeImage forBarPosition:UIBarPositionAny barMetrics:UIBarMetricsDefault];
     
     // Check for a pending shortcut action when appearing
     [self handlePendingShortcutAction];
