@@ -1492,15 +1492,18 @@ static NSMutableSet* hostList;
     [cell.subviews.firstObject removeFromSuperview]; // Remove a view that was previously added
     [cell addSubview:appView];
     
+    cell.layer.masksToBounds = NO;
+#if !TARGET_OS_TV
     // Shadow opacity is controlled inside UIAppView based on whether the app
     // is hidden or not during the update cycle.
+    // On tvOS, UIImageView with adjustsImageWhenAncestorFocused provides its own
+    // rounded corners and focus shadow; a rectangular cell shadowPath leaves
+    // sharp black corners visible behind unselected tiles.
     UIBezierPath *shadowPath = [UIBezierPath bezierPathWithRect:cell.bounds];
-    cell.layer.masksToBounds = NO;
     cell.layer.shadowColor = [UIColor blackColor].CGColor;
     cell.layer.shadowOffset = CGSizeMake(1.0f, 5.0f);
     cell.layer.shadowPath = shadowPath.CGPath;
-    
-#if !TARGET_OS_TV
+
     cell.layer.borderWidth = 1;
     cell.layer.borderColor = [[UIColor colorWithRed:0 green:0 blue:0 alpha:0.3f] CGColor];
     cell.exclusiveTouch = YES;
