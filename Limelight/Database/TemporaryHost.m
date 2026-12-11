@@ -48,7 +48,7 @@
     self.isNvidiaServerSoftware = host.isNvidiaServerSoftware;
     
     // Older clients stored a non-URL-escaped IPv6 string. Try to detect that and fix it up.
-    if (![self.ipv6Address containsString:@"["]) {
+    if (self.ipv6Address != nil && ![self.ipv6Address containsString:@"["]) {
         self.ipv6Address = [Utils addressAndPortToAddressPortString:self.ipv6Address port:47989];
     }
     

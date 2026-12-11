@@ -136,6 +136,9 @@
 }
 
 + (NSString*) addressAndPortToAddressPortString:(NSString*)address port:(unsigned short)port {
+    if (address == nil) {
+        return nil;
+    }
     if ([address containsString:@":"]) {
         // IPv6 addresses require escaping
         return [NSString stringWithFormat:@"[%@]:%u", address, port];
