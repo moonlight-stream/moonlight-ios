@@ -984,23 +984,23 @@ static NSMutableSet* hostList;
     [_loadingFrame dismissLoadingFrame:completion];
 }
 
-- (void)adjustScrollViewForSafeArea:(UIScrollView*)view {
-    if (@available(iOS 11.0, *)) {
-        if (self.view.safeAreaInsets.left >= 20 || self.view.safeAreaInsets.right >= 20) {
-            view.contentInset = UIEdgeInsetsMake(0, 20, 0, 20);
-        }
-        else {
-            view.contentInset = UIEdgeInsetsZero;
-        }
+- (void)updateHostScrollViewInsets {
+    if (hostScrollView == nil) {
+        return;
     }
+
+    UIEdgeInsets safeInsets = self.view.safeAreaInsets;
+    CGFloat horizontalSafe = safeInsets.left + safeInsets.right;
+    CGFloat availableWidth = MAX(0, hostScrollView.bounds.size.width - horizontalSafe);
+    CGFloat extraHorizontal = MAX(0, (availableWidth - hostScrollView.contentSize.width) / 2.0);
+    hostScrollView.contentInset = UIEdgeInsetsMake(0, safeInsets.left + extraHorizontal, 0, safeInsets.right + extraHorizontal);
 }
 
 // Adjust the subviews for the safe area on the iPhone X.
 - (void)viewSafeAreaInsetsDidChange {
     [super viewSafeAreaInsetsDidChange];
     
-    [self adjustScrollViewForSafeArea:self.collectionView];
-    [self adjustScrollViewForSafeArea:self->hostScrollView];
+    [self updateHostScrollViewInsets];
     [self.view setNeedsLayout];
 }
 
@@ -1388,17 +1388,21 @@ static NSMutableSet* hostList;
     addComp.center = CGPointMake(prevEdge, hostScrollView.frame.size.height / 2);
     
     [hostScrollView addSubview:addComp];
-    [hostScrollView setContentSize:CGSizeMake(prevEdge + addComp.frame.size.width, hostScrollView.frame.size.height)];
+    CGFloat trailingPadding = [self hostPaddingForAddView:addComp];
+    [hostScrollView setContentSize:CGSizeMake(CGRectGetMaxX(addComp.frame) + trailingPadding, hostScrollView.frame.size.height)];
+    [self updateHostScrollViewInsets];
+}
+
+- (CGFloat)hostPaddingForAddView:(UIComputerView *)addComp {
+#if TARGET_OS_TV
+    return 100.0;
+#else
+    return addComp.frame.size.width / 2.0;
+#endif
 }
 
 - (float) getCompViewX:(UIComputerView*)comp addComp:(UIComputerView*)addComp prevEdge:(float)prevEdge {
-    float padding;
-    
-#if TARGET_OS_TV
-    padding = 100;
-#else
-    padding = addComp.frame.size.width / 2;
-#endif
+    CGFloat padding = [self hostPaddingForAddView:addComp];
     
     if (prevEdge == -1) {
         return hostScrollView.frame.origin.x + comp.frame.size.width / 2 + padding;
@@ -1483,14 +1487,19 @@ static NSMutableSet* hostList;
     TemporaryApp* app = _sortedAppList[indexPath.row];
     UIAppView* appView = [[UIAppView alloc] initWithApp:app cache:_boxArtCache andCallback:self];
     
+    CGFloat scale = 1.0;
     if (appView.bounds.size.width > 10.0) {
-        CGFloat scale = cell.bounds.size.width / appView.bounds.size.width;
+        scale = cell.bounds.size.width / appView.bounds.size.width;
         [appView setCenter:CGPointMake(appView.bounds.size.width / 2 * scale, appView.bounds.size.height / 2 * scale)];
         appView.transform = CGAffineTransformMakeScale(scale, scale);
     }
     
-    [cell.subviews.firstObject removeFromSuperview]; // Remove a view that was previously added
-    [cell addSubview:appView];
+    for (UIView *subview in [cell.contentView.subviews copy]) {
+        [subview removeFromSuperview];
+    }
+    cell.clipsToBounds = NO;
+    cell.contentView.clipsToBounds = NO;
+    [cell.contentView addSubview:appView];
     
     cell.layer.masksToBounds = NO;
 #if !TARGET_OS_TV
@@ -1499,13 +1508,13 @@ static NSMutableSet* hostList;
     // On tvOS, UIImageView with adjustsImageWhenAncestorFocused provides its own
     // rounded corners and focus shadow; a rectangular cell shadowPath leaves
     // sharp black corners visible behind unselected tiles.
-    UIBezierPath *shadowPath = [UIBezierPath bezierPathWithRect:cell.bounds];
-    cell.layer.shadowColor = [UIColor blackColor].CGColor;
-    cell.layer.shadowOffset = CGSizeMake(1.0f, 5.0f);
-    cell.layer.shadowPath = shadowPath.CGPath;
-
-    cell.layer.borderWidth = 1;
-    cell.layer.borderColor = [[UIColor colorWithRed:0 green:0 blue:0 alpha:0.3f] CGColor];
+    CGFloat cornerRadius = appView.layer.cornerRadius * scale;
+    UIBezierPath *shadowPath = [UIBezierPath bezierPathWithRoundedRect:cell.bounds cornerRadius:cornerRadius];
+    cell.contentView.layer.masksToBounds = NO;
+    cell.contentView.layer.shadowColor = [UIColor blackColor].CGColor;
+    cell.contentView.layer.shadowOffset = CGSizeMake(0.0f, 4.0f);
+    cell.contentView.layer.shadowRadius = 6.0f;
+    cell.contentView.layer.shadowPath = shadowPath.CGPath;
     cell.exclusiveTouch = YES;
 #endif
 
@@ -1557,15 +1566,5 @@ static NSMutableSet* hostList;
     return YES;
 }
 #endif
-
-- (void)didUpdateFocusInContext:(UIFocusUpdateContext *)context withAnimationCoordinator:(UIFocusAnimationCoordinator *)coordinator {
-    
-#if !TARGET_OS_TV
-    if (context.nextFocusedView != nil) {
-        [context.nextFocusedView setAlpha:0.8];
-    }
-    [context.previouslyFocusedView setAlpha:1.0];
-#endif
-}
 
 @end

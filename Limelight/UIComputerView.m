@@ -169,6 +169,13 @@ static const int LABEL_DY = 20;
         LABEL_DY / 2;
     
     self.bounds = CGRectMake(x - ITEM_PADDING, y - ITEM_PADDING, width + 2 * ITEM_PADDING, height + 2 * ITEM_PADDING);
+#if !TARGET_OS_TV
+    if (@available(iOS 15.0, *)) {
+        self.focusEffect = [UIFocusHaloEffect effectWithRoundedRect:CGRectInset(self.bounds, -8.0, -8.0)
+                                                      cornerRadius:16.0
+                                                             curve:kCACornerCurveContinuous];
+    }
+#endif
 }
 
 - (void) updateContentsForHost:(TemporaryHost*)host {

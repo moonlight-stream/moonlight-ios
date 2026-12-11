@@ -72,6 +72,16 @@ static UIImage* noImage;
     // but we want it unrasterized for tvOS where it must be scaled.
     self.layer.shouldRasterize = YES;
     self.layer.rasterizationScale = [UIScreen mainScreen].scale;
+    self.layer.cornerRadius = 12.0;
+    self.layer.cornerCurve = kCACornerCurveContinuous;
+    self.clipsToBounds = YES;
+    self.layer.borderWidth = 1.0;
+    self.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.12].CGColor;
+    if (@available(iOS 15.0, *)) {
+        self.focusEffect = [UIFocusHaloEffect effectWithRoundedRect:self.bounds
+                                                      cornerRadius:self.layer.cornerRadius
+                                                             curve:kCACornerCurveContinuous];
+    }
     if (@available(iOS 17.0, *)) {
         [self registerForTraitChanges:@[[UITraitDisplayScale class]] withAction:@selector(updateRasterizationScale)];
     }
@@ -248,7 +258,7 @@ static UIImage* noImage;
     // Show no shadow for hidden apps. Because we adjust the opacity of the
     // cells for hidden apps, it makes them look bad when the shadow draws
     // through the app tile.
-    self.superview.layer.shadowOpacity = _app.hidden ? 0.0f : 0.5f;
+    self.superview.layer.shadowOpacity = _app.hidden ? 0.0f : 0.45f;
 #endif
     
     // Update opacity if neccessary
