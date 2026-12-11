@@ -91,7 +91,7 @@ static NSString* NV_SERVICE_TYPE = @"_nvstream._tcp";
 
 + (BOOL)isAddress:(uint8_t*)address inSubnet:(uint8_t*)subnet netmask:(int)bits {
     for (int i = 0; i < bits; i++) {
-        uint8_t mask = 1 << (i % 8);
+        uint8_t mask = 0x80 >> (i % 8);
         if ((address[i / 8] & mask) != (subnet[i / 8] & mask)) {
             return NO;
         }
