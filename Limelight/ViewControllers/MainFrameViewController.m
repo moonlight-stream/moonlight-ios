@@ -939,6 +939,9 @@ static NSMutableSet* hostList;
         if (self.view.safeAreaInsets.left >= 20 || self.view.safeAreaInsets.right >= 20) {
             view.contentInset = UIEdgeInsetsMake(0, 20, 0, 20);
         }
+        else {
+            view.contentInset = UIEdgeInsetsZero;
+        }
     }
 }
 
@@ -956,7 +959,7 @@ static NSMutableSet* hostList;
     // Our view can change size (like when an iPhone Duo is folded or unfolded),
     // so keep the host list sized to it and lay the hosts out again if it changes.
     CGRect hostFrame = CGRectMake(0, self.navigationController.navigationBar.frame.origin.y + self.navigationController.navigationBar.frame.size.height, self.view.frame.size.width, self.view.frame.size.height / 2);
-    if (hostScrollView != nil && !CGSizeEqualToSize(hostScrollView.frame.size, hostFrame.size)) {
+    if (hostScrollView != nil && !CGRectEqualToRect(hostScrollView.frame, hostFrame)) {
         hostScrollView.frame = hostFrame;
         [self updateHosts];
     }
