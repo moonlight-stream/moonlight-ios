@@ -25,7 +25,18 @@
 }
 
 - (UIViewController*) activeViewController {
-    UIViewController *topController = [UIApplication sharedApplication].keyWindow.rootViewController;
+    UIWindow *window = self.view.window ?: [UIApplication sharedApplication].keyWindow;
+    if (window == nil) {
+        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+            if ([scene isKindOfClass:[UIWindowScene class]]) {
+                window = ((UIWindowScene*)scene).windows.firstObject;
+                if (window != nil) {
+                    break;
+                }
+            }
+        }
+    }
+    UIViewController *topController = window.rootViewController;
     
     while (topController.presentedViewController) {
         topController = topController.presentedViewController;

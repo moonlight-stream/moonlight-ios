@@ -215,7 +215,18 @@ static void liLogMessage(const char* format, ...)
 @implementation SceneDelegate
 
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)connectionOptions {
+    if (![scene isKindOfClass:[UIWindowScene class]]) {
+        return;
+    }
+
     AppDelegate* appDelegate = (AppDelegate*)[UIApplication sharedApplication].delegate;
+
+#if !TARGET_OS_TV
+    UIApplicationShortcutItem* shortcut = connectionOptions.shortcutItem;
+    if (shortcut != nil) {
+        appDelegate.pcUuidToLoad = (NSString*)[shortcut.userInfo objectForKey:@"UUID"];
+    }
+#endif
 
     // Load the same storyboard UIKit used before scene adoption (UIMainStoryboardFile,
     // which resolves to the iPad variant on iPad and Main on tvOS)
@@ -228,13 +239,6 @@ static void liLogMessage(const char* format, ...)
     // Existing code reaches the window through the app delegate
     appDelegate.window = self.window;
     [self.window makeKeyAndVisible];
-
-#if !TARGET_OS_TV
-    UIApplicationShortcutItem* shortcut = connectionOptions.shortcutItem;
-    if (shortcut != nil) {
-        appDelegate.pcUuidToLoad = (NSString*)[shortcut.userInfo objectForKey:@"UUID"];
-    }
-#endif
 }
 
 #if !TARGET_OS_TV
