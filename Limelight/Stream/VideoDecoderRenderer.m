@@ -120,12 +120,7 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
     // don't race with stop, which is always called after start.
     dispatch_async(dispatch_get_main_queue(), ^{
         self->_displayLink = [self createDisplayLink];
-        if (@available(iOS 15.0, tvOS 15.0, *)) {
-            self->_displayLink.preferredFrameRateRange = CAFrameRateRangeMake(self->frameRate, self->frameRate, self->frameRate);
-        }
-        else {
-            self->_displayLink.preferredFramesPerSecond = self->frameRate;
-        }
+        self->_displayLink.preferredFrameRateRange = CAFrameRateRangeMake(self->frameRate, self->frameRate, self->frameRate);
         [self->_displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSDefaultRunLoopMode];
     });
 }

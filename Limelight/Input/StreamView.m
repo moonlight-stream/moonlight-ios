@@ -99,31 +99,27 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
         [onScreenControls setLevel:level];
     }
     
-    // It would be nice to just use GCMouse on iOS 14+ and the older API on iOS 13
+    // It would be nice to just use GCMouse,
     // but unfortunately that isn't possible today. GCMouse doesn't recognize many
     // mice correctly, but UIKit does. We will register for both and ignore UIKit
     // events if a GCMouse is connected.
-    if (@available(iOS 13.4, *)) {
-        [self addInteraction:[[UIPointerInteraction alloc] initWithDelegate:self]];
-        
-        UIPanGestureRecognizer *discreteMouseWheelRecognizer = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(mouseWheelMovedDiscrete:)];
-        discreteMouseWheelRecognizer.maximumNumberOfTouches = 0;
-        discreteMouseWheelRecognizer.allowedScrollTypesMask = UIScrollTypeMaskDiscrete;
-        discreteMouseWheelRecognizer.allowedTouchTypes = @[@(UITouchTypeIndirectPointer)];
-        [self addGestureRecognizer:discreteMouseWheelRecognizer];
-        
-        UIPanGestureRecognizer *continuousMouseWheelRecognizer = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(mouseWheelMovedContinuous:)];
-        continuousMouseWheelRecognizer.maximumNumberOfTouches = 0;
-        continuousMouseWheelRecognizer.allowedScrollTypesMask = UIScrollTypeMaskContinuous;
-        continuousMouseWheelRecognizer.allowedTouchTypes = @[@(UITouchTypeIndirectPointer)];
-        [self addGestureRecognizer:continuousMouseWheelRecognizer];
-    }
+    [self addInteraction:[[UIPointerInteraction alloc] initWithDelegate:self]];
     
-    if (@available(iOS 16.1, *)) {
-        UIHoverGestureRecognizer *stylusHoverRecognizer = [[UIHoverGestureRecognizer alloc] initWithTarget:self action:@selector(sendStylusHoverEvent:)];
-        stylusHoverRecognizer.allowedTouchTypes = @[@(UITouchTypePencil)];
-        [self addGestureRecognizer:stylusHoverRecognizer];
-    }
+    UIPanGestureRecognizer *discreteMouseWheelRecognizer = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(mouseWheelMovedDiscrete:)];
+    discreteMouseWheelRecognizer.maximumNumberOfTouches = 0;
+    discreteMouseWheelRecognizer.allowedScrollTypesMask = UIScrollTypeMaskDiscrete;
+    discreteMouseWheelRecognizer.allowedTouchTypes = @[@(UITouchTypeIndirectPointer)];
+    [self addGestureRecognizer:discreteMouseWheelRecognizer];
+    
+    UIPanGestureRecognizer *continuousMouseWheelRecognizer = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(mouseWheelMovedContinuous:)];
+    continuousMouseWheelRecognizer.maximumNumberOfTouches = 0;
+    continuousMouseWheelRecognizer.allowedScrollTypesMask = UIScrollTypeMaskContinuous;
+    continuousMouseWheelRecognizer.allowedTouchTypes = @[@(UITouchTypeIndirectPointer)];
+    [self addGestureRecognizer:continuousMouseWheelRecognizer];
+    
+    UIHoverGestureRecognizer *stylusHoverRecognizer = [[UIHoverGestureRecognizer alloc] initWithTarget:self action:@selector(sendStylusHoverEvent:)];
+    stylusHoverRecognizer.allowedTouchTypes = @[@(UITouchTypePencil)];
+    [self addGestureRecognizer:stylusHoverRecognizer];
     if (@available(iOS 27.1, *)) {
         lastHingeStatus = UIHingeStatusUnknown;
         __weak typeof(self) weakSelf = self;
@@ -346,7 +342,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
                           [self getTiltFromAltitudeAngle:event.altitudeAngle]) != LI_ERR_UNSUPPORTED;
 }
 
-- (void)sendStylusHoverEvent:(UIHoverGestureRecognizer*)gesture API_AVAILABLE(ios(13.0)) {
+- (void)sendStylusHoverEvent:(UIHoverGestureRecognizer*)gesture {
     uint8_t type;
     
     switch (gesture.state) {
@@ -366,17 +362,9 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
     CGPoint location = [self adjustCoordinatesForVideoArea:[gesture locationInView:self]];
     CGSize videoSize = [self getVideoAreaSize];
     
-    float distance = 0.0f;
-    if (@available(iOS 16.1, *)) {
-        distance = gesture.zOffset;
-    }
-    
-    uint16_t rotationAngle = LI_ROT_UNKNOWN;
-    uint8_t tiltAngle = LI_TILT_UNKNOWN;
-    if (@available(iOS 16.4, *)) {
-        rotationAngle = [self getRotationFromAzimuthAngle:[gesture azimuthAngleInView:self]];
-        tiltAngle = [self getTiltFromAltitudeAngle:gesture.altitudeAngle];
-    }
+    float distance = gesture.zOffset;
+    uint16_t rotationAngle = [self getRotationFromAzimuthAngle:[gesture azimuthAngleInView:self]];
+    uint8_t tiltAngle = [self getTiltFromAltitudeAngle:gesture.altitudeAngle];
     
     LiSendPenEvent(type, LI_TOOL_TYPE_PEN, 0, location.x / videoSize.width, location.y / videoSize.height,
                    distance, 0.0f, 0.0f, rotationAngle, tiltAngle);
@@ -398,12 +386,10 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
     [self startInteractionTimer];
     
 #if !TARGET_OS_TV
-    if (@available(iOS 13.4, *)) {
-        for (UITouch* touch in touches) {
-            if (touch.type == UITouchTypePencil) {
-                if ([self sendStylusEvent:touch]) {
-                    return;
-                }
+    for (UITouch* touch in touches) {
+        if (touch.type == UITouchTypePencil) {
+            if ([self sendStylusEvent:touch]) {
+                return;
             }
         }
     }
@@ -514,64 +500,55 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 
 - (BOOL)handleMouseButtonEvent:(int)buttonAction forTouches:(NSSet *)touches withEvent:(UIEvent *)event {
 #if !TARGET_OS_TV
-    if (@available(iOS 13.4, *)) {
-        UITouch* touch = [touches anyObject];
-        if (touch.type == UITouchTypeIndirectPointer) {
-            if (@available(iOS 14.0, *)) {
-                // iPhone only supports mice through AssistiveTouch, which doesn't always
-                // give us the mouse buttons through GCMouse. Use these button events until
-                // GCMouse delivers one, so each click isn't sent to the host twice.
-                if ([GCMouse current] != nil &&
-                    ([UIDevice currentDevice].userInterfaceIdiom != UIUserInterfaceIdiomPhone ||
-                     [controllerSupport hasReceivedMouseButtonEvents])) {
-                    // We'll handle this with GCMouse. Do nothing here.
-                    return YES;
-                }
-            }
-            
-            UIEventButtonMask normalizedButtonMask;
-            
-            // iOS 14 includes the released button in the buttonMask for the release
-            // event, while iOS 13 does not. Normalize that behavior here.
-            if (@available(iOS 14.0, *)) {
-                if (buttonAction == BUTTON_ACTION_RELEASE) {
-                    normalizedButtonMask = lastMouseButtonMask & ~event.buttonMask;
-                }
-                else {
-                    normalizedButtonMask = event.buttonMask;
-                }
-            }
-            else {
-                normalizedButtonMask = event.buttonMask;
-            }
-            
-            UIEventButtonMask changedButtons = lastMouseButtonMask ^ normalizedButtonMask;
-                        
-            for (int i = BUTTON_LEFT; i <= BUTTON_X2; i++) {
-                UIEventButtonMask buttonFlag;
-                
-                switch (i) {
-                    // Right and Middle are reversed from what iOS uses
-                    case BUTTON_RIGHT:
-                        buttonFlag = UIEventButtonMaskForButtonNumber(2);
-                        break;
-                    case BUTTON_MIDDLE:
-                        buttonFlag = UIEventButtonMaskForButtonNumber(3);
-                        break;
-                        
-                    default:
-                        buttonFlag = UIEventButtonMaskForButtonNumber(i);
-                        break;
-                }
-                
-                if (changedButtons & buttonFlag) {
-                    LiSendMouseButtonEvent(buttonAction, i);
-                }
-            }
-            
-            lastMouseButtonMask = normalizedButtonMask;
+    UITouch* touch = [touches anyObject];
+    if (touch.type == UITouchTypeIndirectPointer) {
+        // iPhone only supports mice through AssistiveTouch, which doesn't always
+        // give us the mouse buttons through GCMouse. Use these button events until
+        // GCMouse delivers one, so each click isn't sent to the host twice.
+        if ([GCMouse current] != nil &&
+            ([UIDevice currentDevice].userInterfaceIdiom != UIUserInterfaceIdiomPhone ||
+             [controllerSupport hasReceivedMouseButtonEvents])) {
+            // We'll handle this with GCMouse. Do nothing here.
             return YES;
         }
+        
+        UIEventButtonMask normalizedButtonMask;
+        
+        // iOS 14+ includes the released button in the buttonMask for the release
+        // event. Normalize that behavior here.
+        if (buttonAction == BUTTON_ACTION_RELEASE) {
+            normalizedButtonMask = lastMouseButtonMask & ~event.buttonMask;
+        }
+        else {
+            normalizedButtonMask = event.buttonMask;
+        }
+        
+        UIEventButtonMask changedButtons = lastMouseButtonMask ^ normalizedButtonMask;
+                    
+        for (int i = BUTTON_LEFT; i <= BUTTON_X2; i++) {
+            UIEventButtonMask buttonFlag;
+            
+            switch (i) {
+                // Right and Middle are reversed from what iOS uses
+                case BUTTON_RIGHT:
+                    buttonFlag = UIEventButtonMaskForButtonNumber(2);
+                    break;
+                case BUTTON_MIDDLE:
+                    buttonFlag = UIEventButtonMaskForButtonNumber(3);
+                    break;
+                    
+                default:
+                    buttonFlag = UIEventButtonMaskForButtonNumber(i);
+                    break;
+            }
+            
+            if (changedButtons & buttonFlag) {
+                LiSendMouseButtonEvent(buttonAction, i);
+            }
+        }
+        
+        lastMouseButtonMask = normalizedButtonMask;
+        return YES;
     }
 #endif
     
@@ -580,33 +557,29 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 
 - (void)touchesMoved:(NSSet *)touches withEvent:(UIEvent *)event {
 #if !TARGET_OS_TV
-    if (@available(iOS 13.4, *)) {
-        for (UITouch* touch in touches) {
-            if (touch.type == UITouchTypePencil) {
-                if ([self sendStylusEvent:touch]) {
-                    return;
-                }
+    for (UITouch* touch in touches) {
+        if (touch.type == UITouchTypePencil) {
+            if ([self sendStylusEvent:touch]) {
+                return;
             }
         }
-        
-        UITouch *touch = [touches anyObject];
-        if (touch.type == UITouchTypeIndirectPointer) {
-            if (@available(iOS 14.0, *)) {
-                if ([GCMouse current] != nil) {
-                    // We'll handle this with GCMouse. Do nothing here.
-                    return;
-                }
-            }
-            
-            // We must handle this event to properly support
-            // drags while the middle, X1, or X2 mouse buttons are
-            // held down. For some reason, left and right buttons
-            // don't require this, but we do it anyway for them too.
-            // Cursor movement without a button held down is handled
-            // in pointerInteraction:regionForRequest:defaultRegion.
-            [self updateCursorLocation:[touch locationInView:self] isMouse:YES];
+    }
+    
+    UITouch *touch = [touches anyObject];
+    if (touch.type == UITouchTypeIndirectPointer) {
+        if ([GCMouse current] != nil) {
+            // We'll handle this with GCMouse. Do nothing here.
             return;
         }
+        
+        // We must handle this event to properly support
+        // drags while the middle, X1, or X2 mouse buttons are
+        // held down. For some reason, left and right buttons
+        // don't require this, but we do it anyway for them too.
+        // Cursor movement without a button held down is handled
+        // in pointerInteraction:regionForRequest:defaultRegion.
+        [self updateCursorLocation:[touch locationInView:self] isMouse:YES];
+        return;
     }
 #endif
     
@@ -620,14 +593,12 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 - (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
     BOOL handled = NO;
     
-    if (@available(iOS 13.4, tvOS 13.4, *)) {
-        for (UIPress* press in presses) {
-            // For now, we'll treated it as handled if we handle at least one of the
-            // UIPress events inside the set.
-            if ([KeyboardSupport sendKeyEventForPress:press down:YES]) {
-                // This will prevent the legacy UITextField from receiving the event
-                handled = YES;
-            }
+    for (UIPress* press in presses) {
+        // For now, we'll treated it as handled if we handle at least one of the
+        // UIPress events inside the set.
+        if ([KeyboardSupport sendKeyEventForPress:press down:YES]) {
+            // This will prevent the legacy UITextField from receiving the event
+            handled = YES;
         }
     }
     
@@ -639,14 +610,12 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 - (void)pressesEnded:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
     BOOL handled = NO;
     
-    if (@available(iOS 13.4, tvOS 13.4, *)) {
-        for (UIPress* press in presses) {
-            // For now, we'll treated it as handled if we handle at least one of the
-            // UIPress events inside the set.
-            if ([KeyboardSupport sendKeyEventForPress:press down:NO]) {
-                // This will prevent the legacy UITextField from receiving the event
-                handled = YES;
-            }
+    for (UIPress* press in presses) {
+        // For now, we'll treated it as handled if we handle at least one of the
+        // UIPress events inside the set.
+        if ([KeyboardSupport sendKeyEventForPress:press down:NO]) {
+            // This will prevent the legacy UITextField from receiving the event
+            handled = YES;
         }
     }
     
@@ -668,12 +637,10 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
     hasUserInteracted = YES;
     
 #if !TARGET_OS_TV
-    if (@available(iOS 13.4, *)) {
-        for (UITouch* touch in touches) {
-            if (touch.type == UITouchTypePencil) {
-                if ([self sendStylusEvent:touch]) {
-                    return;
-                }
+    for (UITouch* touch in touches) {
+        if (touch.type == UITouchTypePencil) {
+            if ([self sendStylusEvent:touch]) {
+                return;
             }
         }
     }
@@ -694,11 +661,9 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
                       forTouches:touches
                        withEvent:event];
 #if !TARGET_OS_TV
-    if (@available(iOS 13.4, *)) {
-        for (UITouch* touch in touches) {
-            if (touch.type == UITouchTypePencil) {
-                [self sendStylusEvent:touch];
-            }
+    for (UITouch* touch in touches) {
+        if (touch.type == UITouchTypePencil) {
+            [self sendStylusEvent:touch];
         }
     }
 #endif
@@ -730,17 +695,15 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 
 - (UIPointerRegion *)pointerInteraction:(UIPointerInteraction *)interaction
                        regionForRequest:(UIPointerRegionRequest *)request
-                          defaultRegion:(UIPointerRegion *)defaultRegion API_AVAILABLE(ios(13.4)) {
-    if (@available(iOS 14.0, *)) {
-        if ([GCMouse current] != nil) {
-            // We'll handle this with GCMouse. On iPhone, the system pointer comes from
-            // AssistiveTouch, so keep it hidden over the stream (see styleForRegion)
-            // instead of showing it in addition to the host's cursor.
-            if ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPhone) {
-                return [UIPointerRegion regionWithRect:self.bounds identifier:nil];
-            }
-            return nil;
+                          defaultRegion:(UIPointerRegion *)defaultRegion {
+    if ([GCMouse current] != nil) {
+        // We'll handle this with GCMouse. On iPhone, the system pointer comes from
+        // AssistiveTouch, so keep it hidden over the stream (see styleForRegion)
+        // instead of showing it in addition to the host's cursor.
+        if ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPhone) {
+            return [UIPointerRegion regionWithRect:self.bounds identifier:nil];
         }
+        return nil;
     }
     
     // The video is centered in our bounds (see layoutSubviews)
@@ -758,7 +721,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
     return [UIPointerRegion regionWithRect:CGRectIntersection(CGRectMake(videoOrigin.x, videoOrigin.y, videoSize.width, videoSize.height), self.bounds) identifier:nil];
 }
 
-- (UIPointerStyle *)pointerInteraction:(UIPointerInteraction *)interaction styleForRegion:(UIPointerRegion *)region  API_AVAILABLE(ios(13.4)) {
+- (UIPointerStyle *)pointerInteraction:(UIPointerInteraction *)interaction styleForRegion:(UIPointerRegion *)region {
     // Always hide the mouse cursor over our stream view
     return [UIPointerStyle hiddenPointerStyle];
 }
@@ -835,13 +798,8 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 #endif
 
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer {
-    if (@available(iOS 13.0, *)) {
-        // Disable the 3 finger tap gestures that trigger the copy/paste/undo toolbar on iOS 13+
-        return gestureRecognizer.name == nil || ![gestureRecognizer.name hasPrefix:@"kbProductivity."];
-    }
-    else {
-        return YES;
-    }
+    // Disable the 3 finger tap gestures that trigger the copy/paste/undo toolbar on iOS 13+
+    return gestureRecognizer.name == nil || ![gestureRecognizer.name hasPrefix:@"kbProductivity."];
 }
 
 - (BOOL)textFieldShouldReturn:(UITextField *)textField {

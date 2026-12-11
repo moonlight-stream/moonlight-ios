@@ -46,19 +46,15 @@ static UIImage* noImage;
     [_appImage setImage:noImage];
     [self addSubview:_appImage];
     
-    // Use UIContextMenuInteraction on iOS 13.0+ and a standard UILongPressGestureRecognizer
-    // for tvOS devices and iOS prior to 13.0.
+    // Use UIContextMenuInteraction on iOS and a standard UILongPressGestureRecognizer
+    // on tvOS.
 #if !TARGET_OS_TV
-    if (@available(iOS 13.0, *)) {
-        UIContextMenuInteraction* rightClickInteraction = [[UIContextMenuInteraction alloc] initWithDelegate:self];
-        [self addInteraction:rightClickInteraction];
-    }
-    else
+    UIContextMenuInteraction* rightClickInteraction = [[UIContextMenuInteraction alloc] initWithDelegate:self];
+    [self addInteraction:rightClickInteraction];
+#else
+    UILongPressGestureRecognizer* longPressRecognizer = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(appLongClicked:)];
+    [self addGestureRecognizer:longPressRecognizer];
 #endif
-    {
-        UILongPressGestureRecognizer* longPressRecognizer = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(appLongClicked:)];
-        [self addGestureRecognizer:longPressRecognizer];
-    }
     
     [self addTarget:self action:@selector(appClicked:) forControlEvents:UIControlEventPrimaryActionTriggered];
     
@@ -77,19 +73,13 @@ static UIImage* noImage;
     self.clipsToBounds = YES;
     self.layer.borderWidth = 1.0;
     self.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.12].CGColor;
-    if (@available(iOS 15.0, *)) {
-        self.focusEffect = [UIFocusHaloEffect effectWithRoundedRect:self.bounds
-                                                      cornerRadius:self.layer.cornerRadius
-                                                             curve:kCACornerCurveContinuous];
-    }
-    if (@available(iOS 17.0, *)) {
-        [self registerForTraitChanges:@[[UITraitDisplayScale class]] withAction:@selector(updateRasterizationScale)];
-    }
-    
-    if (@available(iOS 13.4.1, *)) {
-        // Allow the button style to change when moused over
-        self.pointerInteractionEnabled = YES;
-    }
+    self.focusEffect = [UIFocusHaloEffect effectWithRoundedRect:self.bounds
+                                                  cornerRadius:self.layer.cornerRadius
+                                                         curve:kCACornerCurveContinuous];
+    [self registerForTraitChanges:@[[UITraitDisplayScale class]] withAction:@selector(updateRasterizationScale)];
+
+    // Allow the button style to change when moused over
+    self.pointerInteractionEnabled = YES;
 #endif
     
     [self updateAppImage];

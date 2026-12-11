@@ -77,10 +77,8 @@ static const int LABEL_DY = 20;
     [self addSubview:_hostOverlay];
     [self addSubview:_hostSpinner];
     
-    if (@available(iOS 13.4.1, *)) {
-        // Allow the button style to change when moused over
-        self.pointerInteractionEnabled = YES;
-    }
+    // Allow the button style to change when moused over
+    self.pointerInteractionEnabled = YES;
 #endif
     
     return self;
@@ -118,19 +116,15 @@ static const int LABEL_DY = 20;
     _host = host;
     _callback = callback;
     
-    // Use UIContextMenuInteraction on iOS 13.0+ and a standard UILongPressGestureRecognizer
-    // for tvOS devices and iOS prior to 13.0.
+    // Use UIContextMenuInteraction on iOS and a standard UILongPressGestureRecognizer
+    // on tvOS.
 #if !TARGET_OS_TV
-    if (@available(iOS 13.0, *)) {
-        UIContextMenuInteraction* rightClickInteraction = [[UIContextMenuInteraction alloc] initWithDelegate:self];
-        [self addInteraction:rightClickInteraction];
-    }
-    else
+    UIContextMenuInteraction* rightClickInteraction = [[UIContextMenuInteraction alloc] initWithDelegate:self];
+    [self addInteraction:rightClickInteraction];
+#else
+    UILongPressGestureRecognizer* longPressRecognizer = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(hostLongClicked:)];
+    [self addGestureRecognizer:longPressRecognizer];
 #endif
-    {
-        UILongPressGestureRecognizer* longPressRecognizer = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(hostLongClicked:)];
-        [self addGestureRecognizer:longPressRecognizer];
-    }
     
     [self addTarget:self action:@selector(hostClicked) forControlEvents:UIControlEventPrimaryActionTriggered];
     
@@ -170,11 +164,9 @@ static const int LABEL_DY = 20;
     
     self.bounds = CGRectMake(x - ITEM_PADDING, y - ITEM_PADDING, width + 2 * ITEM_PADDING, height + 2 * ITEM_PADDING);
 #if !TARGET_OS_TV
-    if (@available(iOS 15.0, *)) {
-        self.focusEffect = [UIFocusHaloEffect effectWithRoundedRect:CGRectInset(self.bounds, -8.0, -8.0)
-                                                      cornerRadius:16.0
-                                                             curve:kCACornerCurveContinuous];
-    }
+    self.focusEffect = [UIFocusHaloEffect effectWithRoundedRect:CGRectInset(self.bounds, -8.0, -8.0)
+                                                  cornerRadius:16.0
+                                                         curve:kCACornerCurveContinuous];
 #endif
 }
 

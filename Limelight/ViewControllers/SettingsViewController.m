@@ -164,18 +164,16 @@ static const int bitrateTable[] = {
 - (void)viewSafeAreaInsetsDidChange {
     [super viewSafeAreaInsetsDidChange];
     
-    if (@available(iOS 11.0, *)) {
-        // HACK: The official safe area is much too large for our purposes
-        // so we'll just use the presence of any safe area to indicate we should
-        // pad by 20. The safe area can change many times (like when an iPhone Duo
-        // is folded or unfolded), so only pad once and remove it when not needed.
-        BOOL needsPadding = self.view.safeAreaInsets.left >= 20 || self.view.safeAreaInsets.right >= 20;
-        if (needsPadding != _safeAreaPadded) {
-            for (UIView* view in self.view.subviews) {
-                view.frame = CGRectOffset(view.frame, needsPadding ? 20 : -20, 0);
-            }
-            _safeAreaPadded = needsPadding;
+    // HACK: The official safe area is much too large for our purposes
+    // so we'll just use the presence of any safe area to indicate we should
+    // pad by 20. The safe area can change many times (like when an iPhone Duo
+    // is folded or unfolded), so only pad once and remove it when not needed.
+    BOOL needsPadding = self.view.safeAreaInsets.left >= 20 || self.view.safeAreaInsets.right >= 20;
+    if (needsPadding != _safeAreaPadded) {
+        for (UIView* view in self.view.subviews) {
+            view.frame = CGRectOffset(view.frame, needsPadding ? 20 : -20, 0);
         }
+        _safeAreaPadded = needsPadding;
     }
 
     [self refreshDisplayResolutions];
@@ -214,9 +212,7 @@ static const int bitrateTable[] = {
     [super viewDidLoad];
 
     // Always run settings in dark mode because we want the light fonts
-    if (@available(iOS 13.0, tvOS 13.0, *)) {
-        self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    }
+    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     
     DataManager* dataMan = [[DataManager alloc] init];
     TemporarySettings* currentSettings = [dataMan getSettings];
@@ -285,15 +281,9 @@ static const int bitrateTable[] = {
     }
 
     // Only show the 120 FPS option if we have a > 60-ish Hz display
-    bool enable120Fps = false;
-    if (@available(iOS 10.3, tvOS 10.3, *)) {
-        UIWindow *window = [self activeWindow];
-        UIScreen *screen = window.windowScene.screen ?: window.screen ?: [UIScreen mainScreen];
-        if (screen.maximumFramesPerSecond > 62) {
-            enable120Fps = true;
-        }
-    }
-    if (!enable120Fps) {
+    UIWindow *window = [self activeWindow];
+    UIScreen *screen = window.windowScene.screen ?: window.screen ?: [UIScreen mainScreen];
+    if (screen.maximumFramesPerSecond <= 62) {
         [self.framerateSelector removeSegmentAtIndex:2 animated:NO];
         if (framerate >= 2) {
             framerate = 1;
@@ -487,11 +477,9 @@ static const int bitrateTable[] = {
         
         // H.264 maximum
         int maxResolutionDimension = 4096;
-        if (@available(iOS 11.0, tvOS 11.0, *)) {
-            if (VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)) {
-                // HEVC maximum
-                maxResolutionDimension = 8192;
-            }
+        if (VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)) {
+            // HEVC maximum
+            maxResolutionDimension = 8192;
         }
         
         // Cap to maximum valid dimensions

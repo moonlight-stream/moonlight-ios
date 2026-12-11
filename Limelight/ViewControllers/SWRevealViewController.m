@@ -1395,13 +1395,9 @@ const int FrontViewPositionNone = 0xff;
     _primaryViewController = viewController;
 
     // These are derived from the primary view controller
-    if (@available(iOS 11.0, *)) {
-        [self setNeedsUpdateOfHomeIndicatorAutoHidden];
-        [self setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
-    }
-    if (@available(iOS 14.0, *)) {
-        [self setNeedsUpdateOfPrefersPointerLocked];
-    }
+    [self setNeedsUpdateOfHomeIndicatorAutoHidden];
+    [self setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
+    [self setNeedsUpdateOfPrefersPointerLocked];
     if (@available(iOS 27.1, *)) {
         [self setNeedsUpdateOfVerticalBarConfiguration];
     }

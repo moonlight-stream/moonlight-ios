@@ -636,42 +636,40 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 
 - (void) updatePreferredDisplayMode:(BOOL)streamActive {
 #if TARGET_OS_TV
-    if (@available(tvOS 11.2, *)) {
-        UIWindow* window = self.view.window;
-        if (window == nil) {
-            window = [[[UIApplication sharedApplication] delegate] window];
-        }
-        if (window == nil) {
-            for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-                if ([scene isKindOfClass:[UIWindowScene class]]) {
-                    window = ((UIWindowScene*)scene).windows.firstObject;
-                    if (window != nil) {
-                        break;
-                    }
+    UIWindow* window = self.view.window;
+    if (window == nil) {
+        window = [[[UIApplication sharedApplication] delegate] window];
+    }
+    if (window == nil) {
+        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+            if ([scene isKindOfClass:[UIWindowScene class]]) {
+                window = ((UIWindowScene*)scene).windows.firstObject;
+                if (window != nil) {
+                    break;
                 }
             }
         }
-        AVDisplayManager* displayManager = [window avDisplayManager];
+    }
+    AVDisplayManager* displayManager = [window avDisplayManager];
+    
+    // This logic comes from Kodi and MrMC
+    if (streamActive) {
+        int dynamicRange;
         
-        // This logic comes from Kodi and MrMC
-        if (streamActive) {
-            int dynamicRange;
-            
-            if (LiGetCurrentHostDisplayHdrMode()) {
-                dynamicRange = 2; // HDR10
-            }
-            else {
-                dynamicRange = 0; // SDR
-            }
-            
-            AVDisplayCriteria* displayCriteria = [[AVDisplayCriteria alloc] initWithRefreshRate:[_settings.framerate floatValue]
-                                                                              videoDynamicRange:dynamicRange];
-            displayManager.preferredDisplayCriteria = displayCriteria;
+        if (LiGetCurrentHostDisplayHdrMode()) {
+            dynamicRange = 2; // HDR10
         }
         else {
-            // Switch back to the default display mode
-            displayManager.preferredDisplayCriteria = nil;
+            dynamicRange = 0; // SDR
         }
+        
+        AVDisplayCriteria* displayCriteria = [[AVDisplayCriteria alloc] initWithRefreshRate:[_settings.framerate floatValue]
+                                                                          videoDynamicRange:dynamicRange];
+        displayManager.preferredDisplayCriteria = displayCriteria;
+    }
+    else {
+        // Switch back to the default display mode
+        displayManager.preferredDisplayCriteria = nil;
     }
 #endif
 }
@@ -696,17 +694,13 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 
 - (void)gamepadPresenceChanged {
 #if !TARGET_OS_TV
-    if (@available(iOS 11.0, *)) {
-        [self setNeedsUpdateOfHomeIndicatorAutoHidden];
-    }
+    [self setNeedsUpdateOfHomeIndicatorAutoHidden];
 #endif
 }
 
 - (void)mousePresenceChanged {
 #if !TARGET_OS_TV
-    if (@available(iOS 14.0, *)) {
-        [self setNeedsUpdateOfPrefersPointerLocked];
-    }
+    [self setNeedsUpdateOfPrefersPointerLocked];
 #endif
 }
 
@@ -723,9 +717,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     // we willingly give up home bar hiding preference.
     _userIsInteracting = YES;
 #if !TARGET_OS_TV
-    if (@available(iOS 11.0, *)) {
-        [self setNeedsUpdateOfHomeIndicatorAutoHidden];
-    }
+    [self setNeedsUpdateOfHomeIndicatorAutoHidden];
 #endif
 }
 
@@ -733,9 +725,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     // Enable home bar hiding again if conditions allow
     _userIsInteracting = NO;
 #if !TARGET_OS_TV
-    if (@available(iOS 11.0, *)) {
-        [self setNeedsUpdateOfHomeIndicatorAutoHidden];
-    }
+    [self setNeedsUpdateOfHomeIndicatorAutoHidden];
 #endif
 }
 

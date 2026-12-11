@@ -120,18 +120,14 @@ static NSMutableSet* hostList;
 - (void)disableUpButton {
 #if !TARGET_OS_TV
     [self->_upButton setTitle:nil];
-    if (@available(iOS 16.0, *)) {
-        self->_upButton.hidden = YES;
-    }
+    self->_upButton.hidden = YES;
 #endif
 }
 
 - (void)enableUpButton {
 #if !TARGET_OS_TV
     [self->_upButton setTitle:@"Hosts"];
-    if (@available(iOS 16.0, *)) {
-        self->_upButton.hidden = NO;
-    }
+    self->_upButton.hidden = NO;
 #endif
 }
 
@@ -158,9 +154,7 @@ static NSMutableSet* hostList;
     navigationBar.standardAppearance = appearance;
     navigationBar.compactAppearance = appearance;
     navigationBar.scrollEdgeAppearance = appearance;
-    if (@available(iOS 15.0, *)) {
-        navigationBar.compactScrollEdgeAppearance = appearance;
-    }
+    navigationBar.compactScrollEdgeAppearance = appearance;
 #else
     // tvOS doesn't support UINavigationBarAppearance
     navigationBar.barTintColor = [UIColor colorWithRed:0.122 green:0.129 blue:0.141 alpha:1.0];
@@ -666,9 +660,7 @@ static NSMutableSet* hostList;
         textField.smartDashesType = UITextSmartDashesTypeNo;
         textField.smartQuotesType = UITextSmartQuotesTypeNo;
         textField.smartInsertDeleteType = UITextSmartInsertDeleteTypeNo;
-        if (@available(iOS 17.0, tvOS 17.0, *)) {
-            textField.inlinePredictionType = UITextInlinePredictionTypeNo;
-        }
+        textField.inlinePredictionType = UITextInlinePredictionTypeNo;
     }];
     [[self activeViewController] presentViewController:alertController animated:YES completion:nil];
 }
@@ -685,14 +677,12 @@ static NSMutableSet* hostList;
     TemporarySettings* streamSettings = [dataMan getSettings];
     
     _streamConfig.frameRate = [streamSettings.framerate intValue];
-    if (@available(iOS 10.3, *)) {
-        // Don't stream more FPS than the display can show. The main screen isn't
-        // necessarily the one we're on (like with the inner display of iPhone Duo).
-        UIScreen* screen = self.view.window.windowScene.screen ?: [UIScreen mainScreen];
-        if (_streamConfig.frameRate > screen.maximumFramesPerSecond) {
-            _streamConfig.frameRate = (int)screen.maximumFramesPerSecond;
-            Log(LOG_W, @"Clamping FPS to maximum refresh rate: %d", _streamConfig.frameRate);
-        }
+    // Don't stream more FPS than the display can show. The main screen isn't
+    // necessarily the one we're on (like with the inner display of iPhone Duo).
+    UIScreen* screen = self.view.window.windowScene.screen ?: [UIScreen mainScreen];
+    if (_streamConfig.frameRate > screen.maximumFramesPerSecond) {
+        _streamConfig.frameRate = (int)screen.maximumFramesPerSecond;
+        Log(LOG_W, @"Clamping FPS to maximum refresh rate: %d", _streamConfig.frameRate);
     }
     
     if (streamSettings.resolutionMode == RESOLUTION_MODE_FULL ||
