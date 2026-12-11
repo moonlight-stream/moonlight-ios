@@ -12,14 +12,18 @@
 @implementation IdManager
 
 + (NSString*) getUniqueId {
-    DataManager* dataMan = [[DataManager alloc] init];
+    static NSString* uniqueId = nil;
+    static dispatch_once_t pred;
+    dispatch_once(&pred, ^{
+        DataManager* dataMan = [[DataManager alloc] init];
 
-    NSString* uniqueId = [dataMan getUniqueId];
-    if (uniqueId == nil) {
-        uniqueId = [IdManager generateUniqueId];
-        [dataMan updateUniqueId:uniqueId];
-        Log(LOG_I, @"No UUID found. Generated new UUID: %@", uniqueId);
-    }
+        uniqueId = [dataMan getUniqueId];
+        if (uniqueId == nil) {
+            uniqueId = [IdManager generateUniqueId];
+            [dataMan updateUniqueId:uniqueId];
+            Log(LOG_I, @"No UUID found. Generated new UUID: %@", uniqueId);
+        }
+    });
     
     return uniqueId;
 }
