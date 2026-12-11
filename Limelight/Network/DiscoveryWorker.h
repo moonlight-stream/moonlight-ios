@@ -10,7 +10,7 @@
 
 @interface DiscoveryWorker : NSOperation
 
-- (id) initWithHost:(TemporaryHost*)host uniqueId:(NSString*)uniqueId;
+- (id) initWithHost:(TemporaryHost*)host;
 - (void) discoverHost;
 - (TemporaryHost*) getHost;
 

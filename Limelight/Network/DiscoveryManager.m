@@ -13,7 +13,6 @@
 #import "DataManager.h"
 #import "DiscoveryWorker.h"
 #import "ServerInfoResponse.h"
-#import "IdManager.h"
 
 #include <Limelight.h>
 #include <arpa/inet.h>
@@ -26,7 +25,6 @@
     id<DiscoveryCallback> _callback;
     MDNSManager* _mdnsMan;
     NSOperationQueue* _opQueue;
-    NSString* _uniqueId;
     NSData* _cert;
     BOOL shouldDiscover;
 }
@@ -49,7 +47,6 @@
     _opQueue = [[NSOperationQueue alloc] init];
     _mdnsMan = [[MDNSManager alloc] initWithCallback:self];
     [CryptoManager generateKeyPairUsingSSL];
-    _uniqueId = [IdManager getUniqueId];
     _cert = [CryptoManager readCertFromFile];
     return self;
 }
@@ -368,7 +365,7 @@
 }
 
 - (NSOperation*) createWorkerForHost:(TemporaryHost*)host {
-    DiscoveryWorker* worker = [[DiscoveryWorker alloc] initWithHost:host uniqueId:_uniqueId];
+    DiscoveryWorker* worker = [[DiscoveryWorker alloc] initWithHost:host];
     return worker;
 }
 

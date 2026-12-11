@@ -15,15 +15,13 @@
 
 @implementation DiscoveryWorker {
     TemporaryHost* _host;
-    NSString* _uniqueId;
 }
 
 static const float POLL_RATE = 2.0f; // Poll every 2 seconds
 
-- (id) initWithHost:(TemporaryHost*)host uniqueId:(NSString*)uniqueId {
+- (id) initWithHost:(TemporaryHost*)host {
     self = [super init];
     _host = host;
-    _uniqueId = uniqueId;
     return self;
 }
 
