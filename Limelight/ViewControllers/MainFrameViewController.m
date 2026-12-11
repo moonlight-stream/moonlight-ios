@@ -617,7 +617,17 @@ static NSMutableSet* hostList;
             });
         }];
     }]];
-    [alertController addTextFieldWithConfigurationHandler:nil];
+    [alertController addTextFieldWithConfigurationHandler:^(UITextField *textField) {
+        textField.autocorrectionType = UITextAutocorrectionTypeNo;
+        textField.spellCheckingType = UITextSpellCheckingTypeNo;
+        textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        textField.smartDashesType = UITextSmartDashesTypeNo;
+        textField.smartQuotesType = UITextSmartQuotesTypeNo;
+        textField.smartInsertDeleteType = UITextSmartInsertDeleteTypeNo;
+        if (@available(iOS 17.0, tvOS 17.0, *)) {
+            textField.inlinePredictionType = UITextInlinePredictionTypeNo;
+        }
+    }];
     [[self activeViewController] presentViewController:alertController animated:YES completion:nil];
 }
 
