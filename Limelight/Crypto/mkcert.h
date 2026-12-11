@@ -9,6 +9,7 @@
 #ifndef Limelight_mkcert_h
 #define Limelight_mkcert_h
 
+#include <stdbool.h>
 #include <openssl/x509v3.h>
 #include <openssl/pkcs12.h>
 
@@ -18,7 +19,7 @@ typedef struct CertKeyPair {
     PKCS12 *p12;
 } CertKeyPair;
 
-struct CertKeyPair generateCertKeyPair(void);
+struct CertKeyPair generateCertKeyPair(bool useModernP12);
 void freeCertKeyPair(CertKeyPair);
 #endif
 

@@ -64,7 +64,7 @@ void mkcert(X509 **x509p, EVP_PKEY **pkeyp, int bits, int serial, int years) {
     *pkeyp = pk;
 }
 
-struct CertKeyPair generateCertKeyPair(void) {
+struct CertKeyPair generateCertKeyPair(bool useModernP12) {
     X509 *x509 = NULL;
     EVP_PKEY *pkey = NULL;
     PKCS12 *p12 = NULL;
@@ -72,18 +72,32 @@ struct CertKeyPair generateCertKeyPair(void) {
     mkcert(&x509, &pkey, NUM_BITS, SERIAL, NUM_YEARS);
     
     char* pass = "limelight";
-    p12 = PKCS12_create(pass,
-                        "GameStream",
-                        pkey,
-                        x509,
-                        NULL,
-                        NID_pbe_WithSHA1And3_Key_TripleDES_CBC,
-                        -1, // disable certificate encryption
-                        2048,
-                        -1, // disable the automatic MAC
-                        0);
-    // MAC it ourselves with SHA1 since iOS refuses to load anything else.
-    PKCS12_set_mac(p12, pass, -1, NULL, 0, 1, EVP_sha1());
+    if (useModernP12) {
+        p12 = PKCS12_create(pass,
+                            "GameStream",
+                            pkey,
+                            x509,
+                            NULL,
+                            0,
+                            0,
+                            0,
+                            0,
+                            0);
+    }
+    else {
+        p12 = PKCS12_create(pass,
+                            "GameStream",
+                            pkey,
+                            x509,
+                            NULL,
+                            NID_pbe_WithSHA1And3_Key_TripleDES_CBC,
+                            -1, // disable certificate encryption
+                            2048,
+                            -1, // disable the automatic MAC
+                            0);
+        // MAC it ourselves with SHA1 since older iOS/tvOS refuses to load anything else.
+        PKCS12_set_mac(p12, pass, -1, NULL, 0, 1, EVP_sha1());
+    }
     
     if (p12 == NULL) {
         printf("Error generating a valid PKCS12 certificate.\n");

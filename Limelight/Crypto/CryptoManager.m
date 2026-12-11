@@ -113,7 +113,7 @@ static NSData* p12 = nil;
 + (NSData*)getKeyFromCertKeyPair:(CertKeyPair*)certKeyPair {
     BIO* bio = BIO_new(BIO_s_mem());
     
-    PEM_write_bio_PrivateKey_traditional(bio, certKeyPair->pkey, NULL, NULL, 0, NULL, NULL);
+    PEM_write_bio_PrivateKey(bio, certKeyPair->pkey, NULL, NULL, 0, NULL, NULL);
     
     BUF_MEM* mem;
     BIO_get_mem_ptr(bio, &mem);
@@ -151,7 +151,11 @@ static NSData* p12 = nil;
     dispatch_once(&pred, ^{
         if (![CryptoManager keyPairExists]) {
             Log(LOG_I, @"Generating Certificate... ");
-            CertKeyPair certKeyPair = generateCertKeyPair();
+            bool useModernP12 = false;
+            if (@available(iOS 18.0, tvOS 18.0, *)) {
+                useModernP12 = true;
+            }
+            CertKeyPair certKeyPair = generateCertKeyPair(useModernP12);
             
             NSData* certData = [CryptoManager getCertFromCertKeyPair:&certKeyPair];
             NSData* p12Data = [CryptoManager getP12FromCertKeyPair:&certKeyPair];
