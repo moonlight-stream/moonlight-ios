@@ -1437,25 +1437,43 @@ static NSMutableSet* hostList;
     }
     
     CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)imageData, NULL);
+    if (source == NULL) {
+        return nil;
+    }
+    
     CGImageRef cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil);
+    if (cgImage == NULL) {
+        CFRelease(source);
+        return nil;
+    }
     
     size_t width = CGImageGetWidth(cgImage);
     size_t height = CGImageGetHeight(cgImage);
+    if (width == 0 || height == 0) {
+        CGImageRelease(cgImage);
+        CFRelease(source);
+        return nil;
+    }
     
     CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
     CGContextRef imageContext =  CGBitmapContextCreate(NULL, width, height, 8, width * 4, colorSpace,
                                                        (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
     CGColorSpaceRelease(colorSpace);
+    if (imageContext == NULL) {
+        CGImageRelease(cgImage);
+        CFRelease(source);
+        return nil;
+    }
 
     CGContextDrawImage(imageContext, CGRectMake(0, 0, width, height), cgImage);
     
     CGImageRef outputImage = CGBitmapContextCreateImage(imageContext);
-
-    boxArt = [UIImage imageWithCGImage:outputImage];
+    if (outputImage != NULL) {
+        boxArt = [UIImage imageWithCGImage:outputImage];
+        CGImageRelease(outputImage);
+    }
     
-    CGImageRelease(outputImage);
     CGContextRelease(imageContext);
-    
     CGImageRelease(cgImage);
     CFRelease(source);
     
