@@ -95,7 +95,6 @@
     self.statsOverlay = settings.statsOverlay;
     self.videoScalingMode = (typeof(self.videoScalingMode))settings.videoScalingMode;
 #endif
-    self.uniqueId = settings.uniqueId;
     
     return self;
 }

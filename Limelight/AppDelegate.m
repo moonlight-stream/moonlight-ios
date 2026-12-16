@@ -7,6 +7,8 @@
 //
 
 #import "AppDelegate.h"
+#import "KeychainManager.h"
+#import "Settings+CoreDataClass.h"
 
 #include "Limelight.h"
 
@@ -32,8 +34,67 @@ static void liLogMessage(const char* format, ...)
     va_end(va);
 }
 
+- (void)migrateUniqueIdToKeychain
+{
+    OSStatus status = errSecSuccess;
+    NSString *kcUniqueId = [KeychainManager readUniqueId:&status];
+    if (kcUniqueId.length > 0) {
+        return;
+    }
+
+    if (status != errSecSuccess && status != errSecItemNotFound) {
+        Log(LOG_E, @"Keychain unavailable during uniqueId migration (%d)", (int)status);
+        return;
+    }
+
+    NSManagedObjectContext *context = [self managedObjectContext];
+    if (context == nil) {
+        return;
+    }
+
+    [context performBlockAndWait:^{
+        NSFetchRequest *fetchRequest = [[NSFetchRequest alloc] init];
+        NSEntityDescription *entity = [NSEntityDescription entityForName:@"Settings" inManagedObjectContext:context];
+        [fetchRequest setEntity:entity];
+
+        NSError *error = nil;
+        NSArray *fetchedRecords = [context executeFetchRequest:fetchRequest error:&error];
+        if (fetchedRecords == nil) {
+            Log(LOG_E, @"Failed to fetch Settings for uniqueId migration: %@", error);
+            return;
+        }
+        if (fetchedRecords.count == 0) {
+            return;
+        }
+
+        Settings *settings = [fetchedRecords objectAtIndex:0];
+        NSString *legacyUniqueId = settings.uniqueId;
+        if (legacyUniqueId.length == 0) {
+            return;
+        }
+
+        Log(LOG_I, @"Migrating uniqueId to Keychain");
+        if ([KeychainManager writeUniqueId:legacyUniqueId]) {
+            settings.uniqueId = nil;
+            NSError *saveError = nil;
+            if (![context save:&saveError]) {
+                Log(LOG_E, @"Failed to clear legacy uniqueId from Core Data: %@", saveError);
+            } else {
+#if TARGET_OS_TV
+                NSData *dbData = [NSData dataWithContentsOfURL:[self getStoreURL]];
+                [[NSUserDefaults standardUserDefaults] setObject:dbData forKey:DB_NAME];
+#endif
+                Log(LOG_I, @"uniqueId migrated to Keychain");
+            }
+        } else {
+            Log(LOG_E, @"Failed to migrate uniqueId to Keychain; preserving Core Data copy");
+        }
+    }];
+}
+
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     LiSetLoggingCallback(liLogMessage);
+    [self migrateUniqueIdToKeychain];
     // Home screen shortcuts are delivered to SceneDelegate under the UIScene lifecycle
     return YES;
 }

@@ -7,25 +7,37 @@
 //
 
 #import "IdManager.h"
-#import "DataManager.h"
+#import "KeychainManager.h"
 
 @implementation IdManager
 
 + (NSString*) getUniqueId {
     static NSString* uniqueId = nil;
-    static dispatch_once_t pred;
-    dispatch_once(&pred, ^{
-        DataManager* dataMan = [[DataManager alloc] init];
-
-        uniqueId = [dataMan getUniqueId];
-        if (uniqueId == nil) {
-            uniqueId = [IdManager generateUniqueId];
-            [dataMan updateUniqueId:uniqueId];
-            Log(LOG_I, @"No UUID found. Generated new UUID: %@", uniqueId);
+    @synchronized(self) {
+        if (uniqueId != nil) {
+            return uniqueId;
         }
-    });
-    
-    return uniqueId;
+
+        OSStatus status = errSecSuccess;
+        NSString* kcUniqueId = [KeychainManager readUniqueId:&status];
+        if (kcUniqueId.length > 0) {
+            uniqueId = kcUniqueId;
+            return uniqueId;
+        }
+
+        if (status != errSecSuccess && status != errSecItemNotFound) {
+            Log(LOG_E, @"Keychain unavailable while reading uniqueId (%d)", (int)status);
+            return nil;
+        }
+
+        NSString* generatedUniqueId = [IdManager generateUniqueId];
+        if (![KeychainManager writeUniqueId:generatedUniqueId]) {
+            Log(LOG_E, @"Failed to store generated uniqueId in Keychain");
+        }
+        Log(LOG_I, @"No UUID found. Generated new UUID: %@", generatedUniqueId);
+        uniqueId = generatedUniqueId;
+        return uniqueId;
+    }
 }
 
 + (NSString*) generateUniqueId {

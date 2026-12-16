@@ -39,7 +39,4 @@
 
 - (TemporarySettings*) getSettings;
 
-- (void) updateUniqueId:(NSString*)uniqueId;
-- (NSString*) getUniqueId;
-
 @end

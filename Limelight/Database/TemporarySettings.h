@@ -25,7 +25,6 @@ typedef NS_ENUM(int32_t, ResolutionMode) {
 @property (nonatomic) ResolutionMode resolutionMode;
 @property (nonatomic, retain) NSNumber * audioConfig;
 @property (nonatomic, retain) NSNumber * onscreenControls;
-@property (nonatomic, retain) NSString * uniqueId;
 @property (nonatomic) enum {
     CODEC_PREF_AUTO,
     CODEC_PREF_H264,

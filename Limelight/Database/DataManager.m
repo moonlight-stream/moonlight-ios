@@ -35,23 +35,6 @@
     return self;
 }
 
-- (void) updateUniqueId:(NSString*)uniqueId {
-    [_managedObjectContext performBlockAndWait:^{
-        [self retrieveSettings].uniqueId = uniqueId;
-        [self saveData];
-    }];
-}
-
-- (NSString*) getUniqueId {
-    __block NSString *uid;
-    
-    [_managedObjectContext performBlockAndWait:^{
-        uid = [self retrieveSettings].uniqueId;
-    }];
-
-    return uid;
-}
-
 - (void) saveSettingsWithBitrate:(NSInteger)bitrate
                        framerate:(NSInteger)framerate
                           height:(NSInteger)height
