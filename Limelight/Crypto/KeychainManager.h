@@ -14,4 +14,7 @@
 + (NSString*) readUniqueId:(OSStatus*)outStatus;
 + (BOOL) writeUniqueId:(NSString*)uniqueId;
 
++ (SecIdentityRef) copyClientIdentity:(OSStatus*)outStatus CF_RETURNS_RETAINED;
++ (BOOL) writeClientCertificate:(SecCertificateRef)cert privateKey:(SecKeyRef)key;
+
 @end

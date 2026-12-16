@@ -7,18 +7,17 @@
 //
 
 #import "CryptoManager.h"
+#import "KeychainManager.h"
 
 #include "Limelight.h"
 
 #include <openssl/evp.h>
-#include <openssl/pkcs12.h>
 #include <openssl/x509.h>
 #include <openssl/pem.h>
 
 @implementation CryptoManager
 static NSData* key = nil;
 static NSData* cert = nil;
-static NSData* p12 = nil;
 
 + (NSData*) pemToDer:(NSData*)pemCertBytes {
     if (pemCertBytes == nil || [pemCertBytes length] == 0) {
@@ -62,184 +61,278 @@ static NSData* p12 = nil;
     return ret;
 }
 
-+ (NSData*) readCryptoObject:(NSString*)item {
-#if TARGET_OS_TV
-    return [[NSUserDefaults standardUserDefaults] dataForKey:item];
-#else
-    NSArray *paths = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
-    NSString *documentsDirectory = [paths objectAtIndex:0];
-    NSString *file = [documentsDirectory stringByAppendingPathComponent:item];
-    return [NSData dataWithContentsOfFile:file];
-#endif
-}
-
-+ (void) writeCryptoObject:(NSString*)item data:(NSData*)data {
-#if TARGET_OS_TV
-    [[NSUserDefaults standardUserDefaults] setObject:data forKey:item];
-#else
-    NSArray *paths = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
-    NSString *documentsDirectory = [paths objectAtIndex:0];
-    NSString *file = [documentsDirectory stringByAppendingPathComponent:item];
-    [data writeToFile:file atomically:NO];
-#endif
-}
-
-+ (NSData*) readCertFromFile {
-    if (cert == nil) {
-        cert = [CryptoManager readCryptoObject:@"client.crt"];
++ (SecCertificateRef) createSecCertificateFromPem:(NSData*)pemCertBytes {
+    NSData* derData = [CryptoManager pemToDer:pemCertBytes];
+    if (derData == nil || derData.length == 0) {
+        return NULL;
     }
-    return cert;
+
+    return SecCertificateCreateWithData(NULL, (__bridge CFDataRef)derData);
 }
 
-+ (NSData*) readP12FromFile {
-    if (p12 == nil) {
-        p12 = [CryptoManager readCryptoObject:@"client.p12"];
-    }
-    return p12;
-}
-
-+ (NSData*) readKeyFromFile {
-    if (key == nil) {
-        key = [CryptoManager readCryptoObject:@"client.key"];
-    }
-    return key;
-}
-
-+ (bool) keyPairExists {
-    bool keyFileExists = [CryptoManager readCryptoObject:@"client.key"] != nil;
-    bool p12FileExists = [CryptoManager readCryptoObject:@"client.p12"] != nil;
-    bool certFileExists = [CryptoManager readCryptoObject:@"client.crt"] != nil;
-    
-    return keyFileExists && p12FileExists && certFileExists;
-}
-
-+ (NSData*) createP12FromCertPem:(const char*)certPem keyPem:(const char*)keyPem useModernP12:(bool)useModernP12 {
-    if (certPem == NULL || keyPem == NULL) {
++ (NSData*) pemFromSecCertificate:(SecCertificateRef)certRef {
+    if (certRef == NULL) {
         return nil;
     }
 
-    BIO* certBio = BIO_new_mem_buf(certPem, -1);
-    if (certBio == NULL) {
+    NSData* derData = (__bridge_transfer NSData*)SecCertificateCopyData(certRef);
+    if (derData == nil || derData.length == 0) {
         return nil;
     }
-    X509* x509 = PEM_read_bio_X509(certBio, NULL, NULL, NULL);
-    BIO_free(certBio);
+
+    const unsigned char* p = (const unsigned char*)derData.bytes;
+    X509* x509 = d2i_X509(NULL, &p, (long)derData.length);
     if (x509 == NULL) {
         return nil;
     }
 
-    BIO* keyBio = BIO_new_mem_buf(keyPem, -1);
-    if (keyBio == NULL) {
-        X509_free(x509);
-        return nil;
-    }
-    EVP_PKEY* pkey = PEM_read_bio_PrivateKey(keyBio, NULL, NULL, NULL);
-    BIO_free(keyBio);
-    if (pkey == NULL) {
+    BIO* bio = BIO_new(BIO_s_mem());
+    if (bio == NULL) {
         X509_free(x509);
         return nil;
     }
 
-    const char* pass = "limelight";
-    PKCS12* p12 = NULL;
-    if (useModernP12) {
-        p12 = PKCS12_create(pass,
-                            "GameStream",
-                            pkey,
-                            x509,
-                            NULL,
-                            0,
-                            0,
-                            0,
-                            0,
-                            0);
-    } else {
-        p12 = PKCS12_create(pass,
-                            "GameStream",
-                            pkey,
-                            x509,
-                            NULL,
-                            NID_pbe_WithSHA1And3_Key_TripleDES_CBC,
-                            -1, // disable certificate encryption
-                            2048,
-                            -1, // disable the automatic MAC
-                            0);
-        // MAC it ourselves with SHA1 since older iOS/tvOS refuses to load anything else.
-        if (p12 != NULL && PKCS12_set_mac(p12, pass, -1, NULL, 0, 1, EVP_sha1()) != 1) {
-            PKCS12_free(p12);
-            p12 = NULL;
-        }
-    }
-
+    int writeResult = PEM_write_bio_X509(bio, x509);
     X509_free(x509);
-    EVP_PKEY_free(pkey);
-
-    if (p12 == NULL) {
-        return nil;
-    }
-
-    BIO* p12Bio = BIO_new(BIO_s_mem());
-    if (p12Bio == NULL) {
-        PKCS12_free(p12);
-        return nil;
-    }
-
-    int writeResult = i2d_PKCS12_bio(p12Bio, p12);
-    PKCS12_free(p12);
-    if (writeResult <= 0) {
-        BIO_free(p12Bio);
+    if (writeResult != 1) {
+        BIO_free(bio);
         return nil;
     }
 
     BUF_MEM* mem = NULL;
-    BIO_get_mem_ptr(p12Bio, &mem);
+    BIO_get_mem_ptr(bio, &mem);
     if (mem == NULL || mem->length == 0) {
-        BIO_free(p12Bio);
+        BIO_free(bio);
         return nil;
     }
 
-    NSData* data = [NSData dataWithBytes:mem->data length:mem->length];
-    BIO_free(p12Bio);
-    return data;
+    NSData* pemData = [[NSData alloc] initWithBytes:mem->data length:mem->length];
+    BIO_free(bio);
+    return pemData;
+}
+
++ (SecKeyRef) createSecKeyFromPem:(NSData*)pemKeyBytes {
+    if (pemKeyBytes == nil || pemKeyBytes.length == 0) {
+        return NULL;
+    }
+
+    BIO* bio = BIO_new_mem_buf(pemKeyBytes.bytes, (int)pemKeyBytes.length);
+    if (bio == NULL) {
+        return NULL;
+    }
+
+    EVP_PKEY* pkey = PEM_read_bio_PrivateKey(bio, NULL, NULL, NULL);
+    BIO_free(bio);
+    if (pkey == NULL) {
+        return NULL;
+    }
+
+    if (EVP_PKEY_base_id(pkey) != EVP_PKEY_RSA) {
+        Log(LOG_E, @"Unsupported client private key type: %d", EVP_PKEY_base_id(pkey));
+        EVP_PKEY_free(pkey);
+        return NULL;
+    }
+
+    BIO* derBio = BIO_new(BIO_s_mem());
+    if (derBio == NULL) {
+        EVP_PKEY_free(pkey);
+        return NULL;
+    }
+
+    int writeResult = i2d_PrivateKey_bio(derBio, pkey);
+    EVP_PKEY_free(pkey);
+    if (writeResult <= 0) {
+        BIO_free(derBio);
+        return NULL;
+    }
+
+    BUF_MEM* mem = NULL;
+    BIO_get_mem_ptr(derBio, &mem);
+    if (mem == NULL || mem->length == 0) {
+        BIO_free(derBio);
+        return NULL;
+    }
+
+    NSData* derData = [[NSData alloc] initWithBytes:mem->data length:mem->length];
+    BIO_free(derBio);
+
+    NSDictionary* attributes = @{
+        (__bridge id)kSecAttrKeyType: (__bridge id)kSecAttrKeyTypeRSA,
+        (__bridge id)kSecAttrKeyClass: (__bridge id)kSecAttrKeyClassPrivate,
+    };
+
+    CFErrorRef error = NULL;
+    SecKeyRef keyRef = SecKeyCreateWithData((__bridge CFDataRef)derData,
+                                            (__bridge CFDictionaryRef)attributes,
+                                            &error);
+    if (keyRef == NULL) {
+        Log(LOG_E, @"Failed to create SecKeyRef from private key: %@", (__bridge NSError*)error);
+        if (error != NULL) {
+            CFRelease(error);
+        }
+    }
+
+    return keyRef;
+}
+
++ (NSData*) pemFromSecKey:(SecKeyRef)keyRef {
+    if (keyRef == NULL) {
+        return nil;
+    }
+
+    NSDictionary* attrs = (__bridge_transfer NSDictionary*)SecKeyCopyAttributes(keyRef);
+    if (![attrs[(__bridge id)kSecAttrKeyType] isEqual:(__bridge id)kSecAttrKeyTypeRSA]) {
+        Log(LOG_E, @"Unsupported SecKeyRef type in Keychain: %@", attrs[(__bridge id)kSecAttrKeyType]);
+        return nil;
+    }
+
+    CFErrorRef error = NULL;
+    NSData* derData = (__bridge_transfer NSData*)SecKeyCopyExternalRepresentation(keyRef, &error);
+    if (derData == nil || derData.length == 0) {
+        Log(LOG_E, @"Failed to export SecKeyRef external representation: %@", (__bridge NSError*)error);
+        if (error != NULL) {
+            CFRelease(error);
+        }
+        return nil;
+    }
+
+    const unsigned char* p = (const unsigned char*)derData.bytes;
+    EVP_PKEY* pkey = d2i_PrivateKey(EVP_PKEY_RSA, NULL, &p, (long)derData.length);
+    if (pkey == NULL) {
+        return nil;
+    }
+
+    BIO* pemBio = BIO_new(BIO_s_mem());
+    if (pemBio == NULL) {
+        EVP_PKEY_free(pkey);
+        return nil;
+    }
+
+    int writeResult = PEM_write_bio_PrivateKey(pemBio, pkey, NULL, NULL, 0, NULL, NULL);
+    EVP_PKEY_free(pkey);
+    if (writeResult != 1) {
+        BIO_free(pemBio);
+        return nil;
+    }
+
+    BUF_MEM* mem = NULL;
+    BIO_get_mem_ptr(pemBio, &mem);
+    if (mem == NULL || mem->length == 0) {
+        BIO_free(pemBio);
+        return nil;
+    }
+
+    NSData* pemData = [[NSData alloc] initWithBytes:mem->data length:mem->length];
+    BIO_free(pemBio);
+    return pemData;
+}
+
++ (NSData*) readCertFromFile {
+    @synchronized(self) {
+        if (cert == nil) {
+            [CryptoManager generateKeyPairUsingSSL];
+        }
+        return cert;
+    }
+}
+
++ (NSData*) readKeyFromFile {
+    @synchronized(self) {
+        if (key == nil) {
+            [CryptoManager generateKeyPairUsingSSL];
+        }
+        return key;
+    }
+}
+
++ (SecIdentityRef) copyClientIdentity {
+    @synchronized(self) {
+        if (cert == nil || key == nil) {
+            [CryptoManager generateKeyPairUsingSSL];
+        }
+        OSStatus status = errSecSuccess;
+        return [KeychainManager copyClientIdentity:&status];
+    }
 }
 
 + (void) generateKeyPairUsingSSL {
-    static dispatch_once_t pred;
-    dispatch_once(&pred, ^{
-        if (![CryptoManager keyPairExists]) {
-            Log(LOG_I, @"Generating Certificate... ");
-            PCLIENT_KEYPAIR keyPair = LiGenerateClientKeyPair(NULL);
-            if (keyPair == NULL || keyPair->clientCertPem == NULL || keyPair->clientKeyPem == NULL) {
-                Log(LOG_E, @"Failed to generate client keypair");
-                LiFreeClientKeyPair(keyPair);
-                return;
-            }
-
-            bool useModernP12 = false;
-            if (@available(iOS 18.0, tvOS 18.0, *)) {
-                useModernP12 = true;
-            }
-
-            NSData* certData = [NSData dataWithBytes:keyPair->clientCertPem length:strlen(keyPair->clientCertPem)];
-            NSData* keyData = [NSData dataWithBytes:keyPair->clientKeyPem length:strlen(keyPair->clientKeyPem)];
-            NSData* p12Data = [CryptoManager createP12FromCertPem:keyPair->clientCertPem
-                                                           keyPem:keyPair->clientKeyPem
-                                                     useModernP12:useModernP12];
-
-            LiFreeClientKeyPair(keyPair);
-
-            if (p12Data == nil) {
-                Log(LOG_E, @"Failed to generate PKCS12 certificate");
-                return;
-            }
-
-            [CryptoManager writeCryptoObject:@"client.crt" data:certData];
-            [CryptoManager writeCryptoObject:@"client.p12" data:p12Data];
-            [CryptoManager writeCryptoObject:@"client.key" data:keyData];
-
-            Log(LOG_I, @"Certificate created");
+    @synchronized(self) {
+        if (cert != nil && key != nil) {
+            return;
         }
-    });
+
+        OSStatus status = errSecSuccess;
+        SecIdentityRef identity = [KeychainManager copyClientIdentity:&status];
+        if (identity != NULL) {
+            SecCertificateRef certRef = NULL;
+            SecKeyRef keyRef = NULL;
+            OSStatus certStatus = SecIdentityCopyCertificate(identity, &certRef);
+            OSStatus keyStatus = SecIdentityCopyPrivateKey(identity, &keyRef);
+            CFRelease(identity);
+
+            NSData* certPem = (certStatus == errSecSuccess && certRef != NULL) ? [CryptoManager pemFromSecCertificate:certRef] : nil;
+            NSData* keyPem = (keyStatus == errSecSuccess && keyRef != NULL) ? [CryptoManager pemFromSecKey:keyRef] : nil;
+
+            if (certRef != NULL) {
+                CFRelease(certRef);
+            }
+            if (keyRef != NULL) {
+                CFRelease(keyRef);
+            }
+
+            if (certPem.length > 0 && keyPem.length > 0) {
+                cert = certPem;
+                key = keyPem;
+            } else {
+                Log(LOG_E, @"Failed to export client keypair from Keychain identity (cert=%d, key=%d)",
+                    (int)certStatus, (int)keyStatus);
+            }
+            return;
+        }
+
+        if (status != errSecSuccess && status != errSecItemNotFound) {
+            Log(LOG_E, @"Keychain unavailable while checking client identity (%d)", (int)status);
+            return;
+        }
+
+        Log(LOG_I, @"Generating Certificate... ");
+        PCLIENT_KEYPAIR keyPair = LiGenerateClientKeyPair(NULL);
+        if (keyPair == NULL || keyPair->clientCertPem == NULL || keyPair->clientKeyPem == NULL) {
+            Log(LOG_E, @"Failed to generate client keypair");
+            LiFreeClientKeyPair(keyPair);
+            return;
+        }
+
+        NSData* certData = [NSData dataWithBytes:keyPair->clientCertPem length:strlen(keyPair->clientCertPem)];
+        NSData* keyData = [NSData dataWithBytes:keyPair->clientKeyPem length:strlen(keyPair->clientKeyPem)];
+        LiFreeClientKeyPair(keyPair);
+
+        SecCertificateRef certRef = [CryptoManager createSecCertificateFromPem:certData];
+        SecKeyRef keyRef = [CryptoManager createSecKeyFromPem:keyData];
+        if (certRef == NULL || keyRef == NULL) {
+            Log(LOG_E, @"Failed to convert generated client keypair to Keychain objects");
+            if (certRef != NULL) {
+                CFRelease(certRef);
+            }
+            if (keyRef != NULL) {
+                CFRelease(keyRef);
+            }
+            return;
+        }
+
+        BOOL saved = [KeychainManager writeClientCertificate:certRef privateKey:keyRef];
+        CFRelease(certRef);
+        CFRelease(keyRef);
+
+        if (saved) {
+            Log(LOG_I, @"Certificate created");
+        } else {
+            Log(LOG_E, @"Failed to store client keypair in Keychain");
+        }
+
+        cert = certData;
+        key = keyData;
+    }
 }
 
 @end

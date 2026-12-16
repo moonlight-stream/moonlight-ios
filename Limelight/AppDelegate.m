@@ -7,6 +7,7 @@
 //
 
 #import "AppDelegate.h"
+#import "CryptoManager.h"
 #import "KeychainManager.h"
 #import "Settings+CoreDataClass.h"
 
@@ -92,9 +93,93 @@ static void liLogMessage(const char* format, ...)
     }];
 }
 
+- (NSData*)readLegacyCryptoObject:(NSString*)item
+{
+#if TARGET_OS_TV
+    return [[NSUserDefaults standardUserDefaults] dataForKey:item];
+#else
+    NSURL *url = [[self applicationDocumentsDirectory] URLByAppendingPathComponent:item];
+    return [NSData dataWithContentsOfURL:url];
+#endif
+}
+
+- (void)deleteLegacyCryptoObject:(NSString*)item
+{
+#if TARGET_OS_TV
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    if ([defaults objectForKey:item] != nil) {
+        [defaults removeObjectForKey:item];
+    }
+#else
+    NSURL *url = [[self applicationDocumentsDirectory] URLByAppendingPathComponent:item];
+    NSFileManager *fileManager = [NSFileManager defaultManager];
+    if ([fileManager fileExistsAtPath:url.path]) {
+        NSError *error = nil;
+        if (![fileManager removeItemAtURL:url error:&error]) {
+            Log(LOG_W, @"Failed to remove legacy crypto file %@: %@", item, error);
+        }
+    }
+#endif
+}
+
+- (void)deleteLegacyClientKeyPair
+{
+    [self deleteLegacyCryptoObject:@"client.crt"];
+    [self deleteLegacyCryptoObject:@"client.key"];
+    [self deleteLegacyCryptoObject:@"client.p12"];
+}
+
+- (void)migrateClientKeyPairToKeychain
+{
+    OSStatus status = errSecSuccess;
+    SecIdentityRef existingIdentity = [KeychainManager copyClientIdentity:&status];
+    if (existingIdentity != NULL) {
+        CFRelease(existingIdentity);
+        [self deleteLegacyClientKeyPair];
+        return;
+    }
+
+    if (status != errSecSuccess && status != errSecItemNotFound) {
+        Log(LOG_E, @"Keychain unavailable during client keypair migration (%d)", (int)status);
+        return;
+    }
+
+    NSData *legacyCert = [self readLegacyCryptoObject:@"client.crt"];
+    NSData *legacyKey = [self readLegacyCryptoObject:@"client.key"];
+    if (legacyCert.length == 0 || legacyKey.length == 0) {
+        return;
+    }
+
+    Log(LOG_I, @"Migrating client keypair to Keychain");
+    SecCertificateRef certRef = [CryptoManager createSecCertificateFromPem:legacyCert];
+    SecKeyRef keyRef = [CryptoManager createSecKeyFromPem:legacyKey];
+    if (certRef == NULL || keyRef == NULL) {
+        Log(LOG_E, @"Failed to parse legacy client keypair for Keychain migration");
+        if (certRef != NULL) {
+            CFRelease(certRef);
+        }
+        if (keyRef != NULL) {
+            CFRelease(keyRef);
+        }
+        return;
+    }
+
+    BOOL migrated = [KeychainManager writeClientCertificate:certRef privateKey:keyRef];
+    CFRelease(certRef);
+    CFRelease(keyRef);
+
+    if (migrated) {
+        [self deleteLegacyClientKeyPair];
+        Log(LOG_I, @"Client keypair migrated to Keychain");
+    } else {
+        Log(LOG_E, @"Failed to migrate client keypair to Keychain; preserving legacy files");
+    }
+}
+
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     LiSetLoggingCallback(liLogMessage);
     [self migrateUniqueIdToKeychain];
+    [self migrateClientKeyPairToKeychain];
     // Home screen shortcuts are delivered to SceneDelegate under the UIScene lifecycle
     return YES;
 }
