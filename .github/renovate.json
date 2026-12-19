@@ -1,0 +1,30 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "dependencyDashboard": false,
+  "enabledManagers": [
+    "git-submodules",
+    "github-actions",
+    "custom.regex"
+  ],
+  "git-submodules": {
+    "enabled": true
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Update prebuilt dependency archive tag in setup-deps.py",
+      "managerFilePatterns": [
+        "setup-deps.py"
+      ],
+      "matchStrings": [
+        "ORGANIZATION\\s*=\\s*\"(?<org>[^\"]+)\"\\r?\\nPREBUILT_REPO\\s*=\\s*\"(?<repo>[^\"]+)\"\\r?\\nTAG\\s*=\\s*\"(?<currentValue>v\\d+)\""
+      ],
+      "depNameTemplate": "{{{org}}}/{{{repo}}}",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "regex:^v(?<major>\\d+)$"
+    }
+  ]
+}
