@@ -42,9 +42,9 @@
 		A10000052F00000100000001 /* SDL3.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = A10000012F00000100000001 /* SDL3.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		A10000212F00000100000001 /* libexpat.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000202F00000100000001 /* libexpat.a */; };
 		A10000222F00000100000001 /* libexpat.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000202F00000100000001 /* libexpat.a */; };
+		A10000412F00000100000001 /* libcrypto.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000402F00000100000001 /* libcrypto.a */; };
+		A10000422F00000100000001 /* libcrypto.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000402F00000100000001 /* libcrypto.a */; };
 		DC1F5A07206436B20037755F /* ConnectionHelper.m in Sources */ = {isa = PBXBuildFile; fileRef = DC1F5A06206436B20037755F /* ConnectionHelper.m */; };
-		F74BEF9C2C1A705600224667 /* OpenSSL in Frameworks */ = {isa = PBXBuildFile; productRef = F74BEF9B2C1A705600224667 /* OpenSSL */; };
-		F74BEFA42C1A80E400224667 /* OpenSSL in Frameworks */ = {isa = PBXBuildFile; productRef = F74BEFA32C1A80E400224667 /* OpenSSL */; };
 		FB1A674D2131E65900507771 /* KeyboardSupport.m in Sources */ = {isa = PBXBuildFile; fileRef = FB1A674C2131E65900507771 /* KeyboardSupport.m */; };
 		FB1A67602132419700507771 /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = FB1A675E2132419700507771 /* Main.storyboard */; };
 		FB1A67622132419A00507771 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = FB1A67612132419A00507771 /* Assets.xcassets */; };
@@ -233,6 +233,7 @@
 		A10000232F00000100000001 /* expat.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = expat.h; sourceTree = "<group>"; };
 		A10000242F00000100000001 /* expat_config.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = expat_config.h; sourceTree = "<group>"; };
 		A10000252F00000100000001 /* expat_external.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = expat_external.h; sourceTree = "<group>"; };
+		A10000402F00000100000001 /* libcrypto.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libcrypto.a; sourceTree = "<group>"; };
 		9897B6A0221260EF00966419 /* Controller.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Controller.m; sourceTree = "<group>"; };
 		9897B6A32212610800966419 /* Controller.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Controller.h; sourceTree = "<group>"; };
 		98AB2E7F1CAD46830089BB98 /* moonlight-common.xcodeproj */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.pb-project"; name = "moonlight-common.xcodeproj"; path = "moonlight-common/moonlight-common.xcodeproj"; sourceTree = "<group>"; };
@@ -361,7 +362,7 @@
 				9865DC3C2132922E0005B9B9 /* GameController.framework in Frameworks */,
 				98882A0D2AF60FA000C5A11C /* libavformat.a in Frameworks */,
 				98882A0E2AF60FA300C5A11C /* libavutil.a in Frameworks */,
-				F74BEFA42C1A80E400224667 /* OpenSSL in Frameworks */,
+				A10000412F00000100000001 /* libcrypto.a in Frameworks */,
 				A10000212F00000100000001 /* libexpat.a in Frameworks */,
 				FB1A67EA21324DF300507771 /* libxml2.tbd in Frameworks */,
 				FB1A67E821324DE300507771 /* libopus.a in Frameworks */,
@@ -384,7 +385,7 @@
 				FB290CF419B2C406004C83CF /* CoreGraphics.framework in Frameworks */,
 				FB290CF819B2C406004C83CF /* CoreData.framework in Frameworks */,
 				98181BED2791281100E43572 /* CoreMotion.framework in Frameworks */,
-				F74BEF9C2C1A705600224667 /* OpenSSL in Frameworks */,
+				A10000422F00000100000001 /* libcrypto.a in Frameworks */,
 				98882A072AF60F7200C5A11C /* libavformat.a in Frameworks */,
 				FB290CF619B2C406004C83CF /* UIKit.framework in Frameworks */,
 				FB290CF219B2C406004C83CF /* Foundation.framework in Frameworks */,
@@ -609,9 +610,26 @@
 			isa = PBXGroup;
 			children = (
 				A10000262F00000100000001 /* libexpat */,
+				A10000432F00000100000001 /* openssl */,
 				FB8946E219F6AFB800339C8A /* opus */,
 			);
 			path = libs;
+			sourceTree = "<group>";
+		};
+		A10000432F00000100000001 /* openssl */ = {
+			isa = PBXGroup;
+			children = (
+				A10000442F00000100000001 /* lib */,
+			);
+			path = openssl;
+			sourceTree = "<group>";
+		};
+		A10000442F00000100000001 /* lib */ = {
+			isa = PBXGroup;
+			children = (
+				A10000402F00000100000001 /* libcrypto.a */,
+			);
+			path = lib;
 			sourceTree = "<group>";
 		};
 		A10000262F00000100000001 /* libexpat */ = {
@@ -753,9 +771,6 @@
 				FB1A68172132509800507771 /* PBXTargetDependency */,
 			);
 			name = "Moonlight TV";
-			packageProductDependencies = (
-				F74BEFA32C1A80E400224667 /* OpenSSL */,
-			);
 			productName = "Moonlight TV";
 			productReference = FB1A67532132419700507771 /* Moonlight TV.app */;
 			productType = "com.apple.product-type.application";
@@ -775,9 +790,6 @@
 				98AB2E861CAD468B0089BB98 /* PBXTargetDependency */,
 			);
 			name = Moonlight;
-			packageProductDependencies = (
-				F74BEF9B2C1A705600224667 /* OpenSSL */,
-			);
 			productName = Limelight;
 			productReference = FB290CEE19B2C406004C83CF /* Moonlight.app */;
 			productType = "com.apple.product-type.application";
@@ -817,9 +829,6 @@
 				Base,
 			);
 			mainGroup = FB290CE519B2C406004C83CF;
-			packageReferences = (
-				F74BEF9A2C1A705600224667 /* XCRemoteSwiftPackageReference "OpenSSL-Package" */,
-			);
 			productRefGroup = FB290CEF19B2C406004C83CF /* Products */;
 			projectDirPath = "";
 			projectReferences = (
@@ -1043,6 +1052,7 @@
 					"$(SDKROOT)/usr/include/libxml2/**",
 					"$(PROJECT_DIR)/libs/FFmpeg/include",
 					"$(PROJECT_DIR)/libs/libexpat/include",
+					"$(PROJECT_DIR)/libs/openssl/include",
 					"$(PROJECT_DIR)/libs/opus/include",
 					"$(PROJECT_DIR)/libs/opus/include/opus",
 				);
@@ -1058,12 +1068,14 @@
 					"$(PROJECT_DIR)/libs/opus/lib/tvOS",
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/tvOS",
 					"$(PROJECT_DIR)/libs/libexpat/lib/tvOS",
+					"$(PROJECT_DIR)/libs/openssl/lib/tvOS",
 				);
 				"LIBRARY_SEARCH_PATHS[sdk=appletvsimulator*]" = (
 					"$(inherited)",
 					"$(PROJECT_DIR)/libs/opus/lib/tvOS-Sim",
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/tvOS-Sim",
 					"$(PROJECT_DIR)/libs/libexpat/lib/tvOS-Sim",
+					"$(PROJECT_DIR)/libs/openssl/lib/tvOS-Sim",
 				);
 				MARKETING_VERSION = 9.0.2;
 				MTL_ENABLE_DEBUG_INFO = YES;
@@ -1101,6 +1113,7 @@
 					"$(SDKROOT)/usr/include/libxml2/**",
 					"$(PROJECT_DIR)/libs/FFmpeg/include",
 					"$(PROJECT_DIR)/libs/libexpat/include",
+					"$(PROJECT_DIR)/libs/openssl/include",
 					"$(PROJECT_DIR)/libs/opus/include",
 					"$(PROJECT_DIR)/libs/opus/include/opus",
 				);
@@ -1116,12 +1129,14 @@
 					"$(PROJECT_DIR)/libs/opus/lib/tvOS",
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/tvOS",
 					"$(PROJECT_DIR)/libs/libexpat/lib/tvOS",
+					"$(PROJECT_DIR)/libs/openssl/lib/tvOS",
 				);
 				"LIBRARY_SEARCH_PATHS[sdk=appletvsimulator*]" = (
 					"$(inherited)",
 					"$(PROJECT_DIR)/libs/opus/lib/tvOS-Sim",
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/tvOS-Sim",
 					"$(PROJECT_DIR)/libs/libexpat/lib/tvOS-Sim",
+					"$(PROJECT_DIR)/libs/openssl/lib/tvOS-Sim",
 				);
 				MARKETING_VERSION = 9.0.2;
 				MTL_ENABLE_DEBUG_INFO = NO;
@@ -1270,6 +1285,7 @@
 					"$(SDKROOT)/usr/include/libxml2/**",
 					"$(PROJECT_DIR)/libs/FFmpeg/include",
 					"$(PROJECT_DIR)/libs/libexpat/include",
+					"$(PROJECT_DIR)/libs/openssl/include",
 					"$(PROJECT_DIR)/libs/opus/include",
 					"$(PROJECT_DIR)/libs/opus/include/opus",
 				);
@@ -1285,12 +1301,14 @@
 					"$(PROJECT_DIR)/libs/opus/lib/iOS",
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/iOS",
 					"$(PROJECT_DIR)/libs/libexpat/lib/iOS",
+					"$(PROJECT_DIR)/libs/openssl/lib/iOS",
 				);
 				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = (
 					"$(inherited)",
 					"$(PROJECT_DIR)/libs/opus/lib/iOS-Sim",
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/iOS-Sim",
 					"$(PROJECT_DIR)/libs/libexpat/lib/iOS-Sim",
+					"$(PROJECT_DIR)/libs/openssl/lib/iOS-Sim",
 				);
 				MARKETING_VERSION = 9.0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.moonlight-stream.Moonlight";
@@ -1323,6 +1341,7 @@
 					"$(SDKROOT)/usr/include/libxml2/**",
 					"$(PROJECT_DIR)/libs/FFmpeg/include",
 					"$(PROJECT_DIR)/libs/libexpat/include",
+					"$(PROJECT_DIR)/libs/openssl/include",
 					"$(PROJECT_DIR)/libs/opus/include",
 					"$(PROJECT_DIR)/libs/opus/include/opus",
 				);
@@ -1338,12 +1357,14 @@
 					"$(PROJECT_DIR)/libs/opus/lib/iOS",
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/iOS",
 					"$(PROJECT_DIR)/libs/libexpat/lib/iOS",
+					"$(PROJECT_DIR)/libs/openssl/lib/iOS",
 				);
 				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = (
 					"$(inherited)",
 					"$(PROJECT_DIR)/libs/opus/lib/iOS-Sim",
 					"$(PROJECT_DIR)/libs/FFmpeg/lib/iOS-Sim",
 					"$(PROJECT_DIR)/libs/libexpat/lib/iOS-Sim",
+					"$(PROJECT_DIR)/libs/openssl/lib/iOS-Sim",
 				);
 				MARKETING_VERSION = 9.0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.moonlight-stream.Moonlight";
@@ -1391,30 +1412,6 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
-
-/* Begin XCRemoteSwiftPackageReference section */
-		F74BEF9A2C1A705600224667 /* XCRemoteSwiftPackageReference "OpenSSL-Package" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/krzyzanowskim/OpenSSL-Package.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 4.1.1000;
-			};
-		};
-/* End XCRemoteSwiftPackageReference section */
-
-/* Begin XCSwiftPackageProductDependency section */
-		F74BEF9B2C1A705600224667 /* OpenSSL */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = F74BEF9A2C1A705600224667 /* XCRemoteSwiftPackageReference "OpenSSL-Package" */;
-			productName = OpenSSL;
-		};
-		F74BEFA32C1A80E400224667 /* OpenSSL */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = F74BEF9A2C1A705600224667 /* XCRemoteSwiftPackageReference "OpenSSL-Package" */;
-			productName = OpenSSL;
-		};
-/* End XCSwiftPackageProductDependency section */
 
 /* Begin XCVersionGroup section */
 		FB290D0519B2C406004C83CF /* Limelight.xcdatamodeld */ = {
