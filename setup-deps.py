@@ -8,7 +8,7 @@ import shutil
 
 ORGANIZATION = "moonlight-stream"
 PREBUILT_REPO = "moonlight-mobile-deps"
-TAG = "v1"
+TAG = "v3"
 ASSET_NAME = "moonlight-apple-deps.zip"
 
 
