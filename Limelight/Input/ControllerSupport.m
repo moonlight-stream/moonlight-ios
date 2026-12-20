@@ -103,7 +103,7 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
             [controller.accelTimer invalidate];
             controller.accelTimer = nil;
                                                             
-            if (reportRateHz && controller.gamepad.motion.hasGravityAndUserAcceleration) {
+            if (reportRateHz) {
                 // Reset the last motion sample
                 GCAcceleration emptyAccelSample = {};
                 controller.lastAccelSample = emptyAccelSample;
@@ -118,12 +118,13 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
                         }
                         controller.lastAccelSample = accelSample;
                         
-                        // Convert g to m/s^2
+                        // Use the gyro's (x, z, -y) frame: right, face-up, toward player.
+                        // Apple reports gravity downward in g. SDL expects support acceleration in m/s^2.
                         LiSendControllerMotionEvent((uint8_t)controllerNumber,
                                                     LI_MOTION_TYPE_ACCEL,
                                                     accelSample.x * -9.80665f,
-                                                    accelSample.y * -9.80665f,
-                                                    accelSample.z * -9.80665f);
+                                                    accelSample.z * -9.80665f,
+                                                    accelSample.y * 9.80665f);
                     }];
                 });
             }
@@ -558,9 +559,9 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
         
         // Detect supported motion sensors
         if (controller.motion) {
-            if (controller.motion.hasGravityAndUserAcceleration) {
-                capabilities |= LI_CCAP_ACCEL;
-            }
+            // GCMotion.acceleration includes gravity even on controllers that
+            // cannot separate gravity and user acceleration (GCMotion.h).
+            capabilities |= LI_CCAP_ACCEL;
             if (controller.motion.hasRotationRate) {
                 capabilities |= LI_CCAP_GYRO;
             }
