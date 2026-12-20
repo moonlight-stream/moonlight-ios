@@ -21,8 +21,11 @@ typedef struct {
     int minHostProcessingLatency;
 } video_stats_t;
 
-// The value that the stats overlay shows as "Frames dropped by your network connection"
+// The percent of the frames in the window that the network dropped. totalFrames
+// includes the dropped frames. This is the same calculation as moonlight-qt.
 static inline float VideoStatsNetworkDropPercent(const video_stats_t* stats) {
-    float interval = stats->endTime - stats->startTime;
-    return stats->networkDroppedFrames / interval;
+    if (stats->totalFrames == 0) {
+        return 0.0f;
+    }
+    return (float)stats->networkDroppedFrames / stats->totalFrames * 100;
 }
