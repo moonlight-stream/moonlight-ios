@@ -61,7 +61,8 @@
     
     BOOL _largeScreen;
     CGRect _controlArea;
-    CGSize _layoutSize;
+    CGRect _layoutBounds;
+    UIEdgeInsets _layoutInsets;
     NSArray<NSValue*>* _divisionFrames;
     UIView* _view;
     OnScreenControlsLevel _level;
@@ -152,37 +153,38 @@ static float L3_Y;
     // Use the large screen layout on iPads and on other displays that are regular-sized
     // in both dimensions, like the inner display of iPhone Duo. The phone layout would
     // put the controls far from the user's thumbs and close to the fold on those displays.
-    return [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad ||
+    return _view.traitCollection.userInterfaceIdiom == UIUserInterfaceIdiomPad ||
         (_view.traitCollection.horizontalSizeClass == UIUserInterfaceSizeClassRegular &&
          _view.traitCollection.verticalSizeClass == UIUserInterfaceSizeClassRegular);
 }
 
 - (void) updateControlArea {
     _largeScreen = [self isLargeScreen];
-    _controlArea = CGRectMake(0, 0, _view.bounds.size.width, _view.bounds.size.height);
+    CGRect safeBounds = UIEdgeInsetsInsetRect(_view.bounds, _view.safeAreaInsets);
+    _controlArea = safeBounds;
     if (_largeScreen)
     {
         // Cut down the control area on large screens so the controls are more reachable
         _controlArea.size.height = _view.bounds.size.height / 2.0;
-        _controlArea.origin.y = _view.bounds.size.height - _controlArea.size.height;
+        _controlArea.origin.y = CGRectGetMaxY(safeBounds) - _controlArea.size.height;
     }
     else
     {
-        _controlArea.origin.x = _controlArea.size.width * EDGE_WIDTH;
-        _controlArea.size.width -= _controlArea.origin.x * 2;
+        CGRect paddedBounds = CGRectInset(_view.bounds, CGRectGetWidth(_view.bounds) * EDGE_WIDTH, 0);
+        _controlArea = CGRectIntersection(safeBounds, paddedBounds);
     }
 
     for (NSValue* value in _divisionFrames) {
         CGRect regionFrame = value.CGRectValue;
-        if (regionFrame.size.width >= regionFrame.size.height) {
-            // Horizontal fold (e.g. tabletop / clamshell posture): keep controls on the lower half
+        if (regionFrame.size.width >= regionFrame.size.height && CGRectIntersectsRect(safeBounds, regionFrame)) {
+            // Prefer the lower panel in tabletop posture unless it is too short for the controls.
             CGFloat lowerTop = CGRectGetMaxY(regionFrame);
-            CGFloat lowerHeight = _view.bounds.size.height - lowerTop;
-            if (lowerHeight >= 160.0) {
-                _controlArea.origin.y = lowerTop;
-                _controlArea.size.height = lowerHeight;
-                break;
-            }
+            CGFloat lowerHeight = CGRectGetMaxY(safeBounds) - lowerTop;
+            CGFloat upperHeight = CGRectGetMinY(regionFrame) - CGRectGetMinY(safeBounds);
+            BOOL useLower = lowerHeight >= 160.0 || lowerHeight >= upperHeight;
+            _controlArea.origin.y = useLower ? lowerTop : CGRectGetMinY(safeBounds);
+            _controlArea.size.height = useLower ? lowerHeight : upperHeight;
+            break;
         }
     }
 }
@@ -194,7 +196,8 @@ static float L3_Y;
 #if !TARGET_OS_TV
     if (@available(iOS 27.1, *)) {
         for (UIViewReservedRegion* region in [_view reservedRegionsOfKind:[UIViewReservedRegionKind divisionRegionKind]]) {
-            if (!CGRectIsEmpty(region.frame)) {
+            // UIKit includes the reserved margins in this frame.
+            if (!CGRectIsEmpty(region.frame) && CGRectIntersectsRect(_view.bounds, region.frame)) {
                 [frames addObject:[NSValue valueWithCGRect:region.frame]];
             }
         }
@@ -208,12 +211,14 @@ static float L3_Y;
 // the device is folded or unfolded without the size of the view changing.
 - (void) updateLayout {
     NSArray<NSValue*>* divisionFrames = [self getDivisionFrames];
-    if (CGSizeEqualToSize(_view.bounds.size, _layoutSize) &&
+    if (CGRectEqualToRect(_view.bounds, _layoutBounds) &&
+        UIEdgeInsetsEqualToEdgeInsets(_view.safeAreaInsets, _layoutInsets) &&
         [divisionFrames isEqualToArray:_divisionFrames] &&
         [self isLargeScreen] == _largeScreen) {
         return;
     }
-    _layoutSize = _view.bounds.size;
+    _layoutBounds = _view.bounds;
+    _layoutInsets = _view.safeAreaInsets;
     _divisionFrames = divisionFrames;
 
     [self updateControlArea];
@@ -243,47 +248,65 @@ static float L3_Y;
     }
 }
 
-// Returns an X coordinate for a control of the given width that keeps it off of
-// the division regions found during our last layout.
-- (float) xAvoidingDivisions:(float)x width:(float)width {
-    for (NSValue* value in _divisionFrames) {
-        CGRect regionFrame = value.CGRectValue;
-        if (regionFrame.size.height <= regionFrame.size.width) {
-            continue;
-        }
-        if (x + width / 2 > CGRectGetMinX(regionFrame) && x - width / 2 < CGRectGetMaxX(regionFrame)) {
-            // Move the control to whichever side of the division its center is on
-            if (x < CGRectGetMidX(regionFrame)) {
-                x = CGRectGetMinX(regionFrame) - width / 2;
-            }
-            else {
-                x = CGRectGetMaxX(regionFrame) + width / 2;
-            }
-        }
+static CGFloat clampControlCenter(CGFloat center, CGFloat length, CGFloat minimum, CGFloat maximum) {
+    if (maximum - minimum < length) {
+        return (minimum + maximum) / 2;
     }
-    return x;
+    return MIN(MAX(center, minimum + length / 2), maximum - length / 2);
 }
 
-- (void) avoidDivisionRegions {
-    float dpadWidth = (D_PAD_DIST + [UIImage imageNamed:@"LeftButton"].size.width) * 2;
-    float buttonsWidth = (BUTTON_DIST + [UIImage imageNamed:@"XButton"].size.width) * 2;
-    float stickWidth = [UIImage imageNamed:@"StickOuter"].size.width;
+- (void) constrainControlX:(float*)x y:(float*)y size:(CGSize)size {
+    CGRect safeBounds = UIEdgeInsetsInsetRect(_view.bounds, _layoutInsets);
+    CGFloat left = CGRectGetMinX(safeBounds);
+    CGFloat right = CGRectGetMaxX(safeBounds);
+    CGFloat top = CGRectGetMinY(safeBounds);
+    CGFloat bottom = CGRectGetMaxY(safeBounds);
+    for (NSValue* value in _divisionFrames) {
+        CGRect regionFrame = value.CGRectValue;
+        if (!CGRectIntersectsRect(safeBounds, regionFrame)) {
+            continue;
+        }
+        if (regionFrame.size.height > regionFrame.size.width) {
+            CGFloat leftEdge = CGRectGetMinX(regionFrame);
+            CGFloat rightEdge = CGRectGetMaxX(regionFrame);
+            BOOL useLeft = right - rightEdge < size.width ||
+                           (*x < CGRectGetMidX(regionFrame) && leftEdge - left >= size.width);
+            if (useLeft) {
+                right = MIN(right, leftEdge);
+            } else {
+                left = MAX(left, rightEdge);
+            }
+        } else {
+            top = CGRectGetMinY(_controlArea);
+            bottom = CGRectGetMaxY(_controlArea);
+        }
+    }
+    *x = clampControlCenter(*x, size.width, left, right);
+    *y = clampControlCenter(*y, size.height, top, bottom);
+}
 
-    D_PAD_CENTER_X = [self xAvoidingDivisions:D_PAD_CENTER_X width:dpadWidth];
-    BUTTON_CENTER_X = [self xAvoidingDivisions:BUTTON_CENTER_X width:buttonsWidth];
-    LS_CENTER_X = [self xAvoidingDivisions:LS_CENTER_X width:stickWidth];
-    RS_CENTER_X = [self xAvoidingDivisions:RS_CENTER_X width:stickWidth];
-    START_X = [self xAvoidingDivisions:START_X width:[UIImage imageNamed:@"StartButton"].size.width];
-    SELECT_X = [self xAvoidingDivisions:SELECT_X width:[UIImage imageNamed:@"SelectButton"].size.width];
-    L1_X = [self xAvoidingDivisions:L1_X width:[UIImage imageNamed:@"L1"].size.width];
-    R1_X = [self xAvoidingDivisions:R1_X width:[UIImage imageNamed:@"R1"].size.width];
-    L2_X = [self xAvoidingDivisions:L2_X width:[UIImage imageNamed:@"L2"].size.width];
-    R2_X = [self xAvoidingDivisions:R2_X width:[UIImage imageNamed:@"R2"].size.width];
-    L3_X = [self xAvoidingDivisions:L3_X width:[UIImage imageNamed:@"L3"].size.width];
-    R3_X = [self xAvoidingDivisions:R3_X width:[UIImage imageNamed:@"R3"].size.width];
+- (void) keepControlsInSafeRegions {
+    CGSize dpad = CGSizeMake(2 * (D_PAD_DIST + [UIImage imageNamed:@"LeftButton"].size.width),
+                             2 * (D_PAD_DIST + [UIImage imageNamed:@"UpButton"].size.height));
+    CGSize buttons = CGSizeMake(2 * (BUTTON_DIST + [UIImage imageNamed:@"XButton"].size.width),
+                                2 * (BUTTON_DIST + [UIImage imageNamed:@"YButton"].size.height));
+    CGSize stick = [UIImage imageNamed:@"StickOuter"].size;
+    [self constrainControlX:&D_PAD_CENTER_X y:&D_PAD_CENTER_Y size:dpad];
+    [self constrainControlX:&BUTTON_CENTER_X y:&BUTTON_CENTER_Y size:buttons];
+    [self constrainControlX:&LS_CENTER_X y:&LS_CENTER_Y size:stick];
+    [self constrainControlX:&RS_CENTER_X y:&RS_CENTER_Y size:stick];
+    [self constrainControlX:&START_X y:&START_Y size:[UIImage imageNamed:@"StartButton"].size];
+    [self constrainControlX:&SELECT_X y:&SELECT_Y size:[UIImage imageNamed:@"SelectButton"].size];
+    [self constrainControlX:&L1_X y:&L1_Y size:[UIImage imageNamed:@"L1"].size];
+    [self constrainControlX:&R1_X y:&R1_Y size:[UIImage imageNamed:@"R1"].size];
+    [self constrainControlX:&L2_X y:&L2_Y size:[UIImage imageNamed:@"L2"].size];
+    [self constrainControlX:&R2_X y:&R2_Y size:[UIImage imageNamed:@"R2"].size];
+    [self constrainControlX:&L3_X y:&L3_Y size:[UIImage imageNamed:@"L3"].size];
+    [self constrainControlX:&R3_X y:&R3_Y size:[UIImage imageNamed:@"R3"].size];
 }
 
 - (void) show {
+    [_view layoutIfNeeded];
     _visible = YES;
         
     [self updateControls];
@@ -317,7 +340,7 @@ static float L3_Y;
             // GCGamepad is missing triggers, both analog sticks,
             // and the select button
             [self setupGamepadControls];
-            [self avoidDivisionRegions];
+            [self keepControlsInSafeRegions];
 
             [self hideButtons];
             [self hideBumpers];
@@ -329,7 +352,7 @@ static float L3_Y;
         case OnScreenControlsLevelAutoGCExtendedGamepad:
             // GCExtendedGamepad is missing R3, L3, and select
             [self setupExtendedGamepadControls];
-            [self avoidDivisionRegions];
+            [self keepControlsInSafeRegions];
 
             [self hideButtons];
             [self hideBumpers];
@@ -342,7 +365,7 @@ static float L3_Y;
             // This variant of GCExtendedGamepad has L3 and R3 but
             // is still missing Select
             [self setupExtendedGamepadControls];
-            [self avoidDivisionRegions];
+            [self keepControlsInSafeRegions];
 
             [self hideButtons];
             [self hideBumpers];
@@ -353,7 +376,7 @@ static float L3_Y;
             break;
         case OnScreenControlsLevelSimple:
             [self setupSimpleControls];
-            [self avoidDivisionRegions];
+            [self keepControlsInSafeRegions];
 
             [self hideTriggers];
             [self hideL3R3];
@@ -364,7 +387,7 @@ static float L3_Y;
             break;
         case OnScreenControlsLevelFull:
             [self setupComplexControls];
-            [self avoidDivisionRegions];
+            [self keepControlsInSafeRegions];
 
             [self drawButtons];
             [self drawStartSelect];

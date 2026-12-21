@@ -8,6 +8,8 @@ Moonlight also has a [PC client](https://github.com/moonlight-stream/moonlight-q
 
 Check out [the Moonlight wiki](https://github.com/moonlight-stream/moonlight-docs/wiki) for more detailed project information, setup guide, or troubleshooting steps.
 
+On iPhone Duo, the **Full Screen** and **Safe Area** resolution presets follow the active display when you start a stream. Folding or unfolding while Moonlight stays in the foreground resizes the video and touch controls without renegotiating the stream. Choose **Fit** to keep the entire image visible, or start a new stream to request the other display's native resolution.
+
 [![Moonlight for iOS and tvOS](https://moonlight-stream.org/images/App_Store_Badge_135x40.svg)](https://apps.apple.com/us/app/moonlight-game-streaming/id1000551566)
 
 ## Building

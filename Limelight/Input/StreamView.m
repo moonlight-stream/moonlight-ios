@@ -80,6 +80,8 @@
     }
     
     onScreenControls = [[OnScreenControls alloc] initWithView:self controllerSup:controllerSupport streamConfig:streamConfig];
+    [self registerForTraitChanges:@[[UITraitHorizontalSizeClass class], [UITraitVerticalSizeClass class]]
+                       withAction:@selector(setNeedsLayout)];
     OnScreenControlsLevel level = (OnScreenControlsLevel)[settings.onscreenControls integerValue];
     if (settings.absoluteTouchMode) {
         Log(LOG_I, @"On-screen controls disabled in absolute touch mode");
@@ -125,7 +127,7 @@
             UIHingeStatus status = update.hinge != nil ? update.hinge.status : UIHingeStatusUnknown;
             if (status != strongSelf->lastHingeStatus) {
                 strongSelf->lastHingeStatus = status;
-                [strongSelf->onScreenControls updateLayout];
+                [strongSelf setNeedsLayout];
             }
         }];
         [self addInteraction:hingeInteraction];
@@ -215,19 +217,31 @@
     }
 }
 
+- (CGRect)videoArea {
+    CGSize size = [self getVideoAreaSize];
+    return CGRectMake(CGRectGetMidX(self.bounds) - size.width / 2,
+                      CGRectGetMidY(self.bounds) - size.height / 2,
+                      size.width, size.height);
+}
+
+- (void)safeAreaInsetsDidChange {
+    [super safeAreaInsetsDidChange];
+    [self setNeedsLayout];
+}
+
 - (void)layoutSubviews {
     [super layoutSubviews];
 
     // Our size can change mid-stream (rotation, iPad multitasking, or folding and
     // unfolding a foldable like iPhone Duo), so keep the video layer sized to the
     // same video region that we use for mapping touch and mouse input.
-    CGSize videoSize = [self getVideoAreaSize];
+    CGRect videoArea = [self videoArea];
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     for (CALayer* layer in self.layer.sublayers) {
         if ([layer isKindOfClass:[AVSampleBufferDisplayLayer class]]) {
-            layer.position = CGPointMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds));
-            layer.bounds = CGRectMake(0, 0, videoSize.width, videoSize.height);
+            layer.position = CGPointMake(CGRectGetMidX(videoArea), CGRectGetMidY(videoArea));
+            layer.bounds = (CGRect){CGPointZero, videoArea.size};
         }
     }
     [CATransaction commit];
@@ -240,36 +254,33 @@
 - (CGPoint) adjustCoordinatesForVideoArea:(CGPoint)point {
     // These are now relative to the StreamView, however we need to scale them
     // further to make them relative to the actual video portion.
-    float x = point.x - self.bounds.origin.x;
-    float y = point.y - self.bounds.origin.y;
+    CGFloat x = point.x;
+    CGFloat y = point.y;
     
     // For some reason, we don't seem to always get to the bounds of the window
     // so we'll subtract 1 pixel if we're to the left/below of the origin and
     // and add 1 pixel if we're to the right/above. It should be imperceptible
     // to the user but it will allow activation of gestures that require contact
     // with the edge of the screen (like Aero Snap).
-    if (x < self.bounds.size.width / 2) {
+    if (x < CGRectGetMidX(self.bounds)) {
         x--;
     }
     else {
         x++;
     }
-    if (y < self.bounds.size.height / 2) {
+    if (y < CGRectGetMidY(self.bounds)) {
         y--;
     }
     else {
         y++;
     }
     
-    // The video is centered in our bounds (see layoutSubviews)
-    CGSize videoSize = [self getVideoAreaSize];
-    CGPoint videoOrigin = CGPointMake(self.bounds.size.width / 2 - videoSize.width / 2,
-                                      self.bounds.size.height / 2 - videoSize.height / 2);
+    CGRect videoArea = [self videoArea];
     
     // Confine the cursor to the video region. We don't just discard events outside
     // the region because we won't always get one exactly when the mouse leaves the region.
-    return CGPointMake(MIN(MAX(x, videoOrigin.x), videoOrigin.x + videoSize.width) - videoOrigin.x,
-                       MIN(MAX(y, videoOrigin.y), videoOrigin.y + videoSize.height) - videoOrigin.y);
+    return CGPointMake(MIN(MAX(x - CGRectGetMinX(videoArea), 0), CGRectGetWidth(videoArea)),
+                       MIN(MAX(y - CGRectGetMinY(videoArea), 0), CGRectGetHeight(videoArea)));
 }
 
 #if !TARGET_OS_TV
@@ -693,11 +704,6 @@
         return nil;
     }
     
-    // The video is centered in our bounds (see layoutSubviews)
-    CGSize videoSize = [self getVideoAreaSize];
-    CGPoint videoOrigin = CGPointMake(self.bounds.size.width / 2 - videoSize.width / 2,
-                                      self.bounds.size.height / 2 - videoSize.height / 2);
-
     // Move the cursor on the host if no buttons are pressed.
     // Motion with buttons pressed in handled in touchesMoved:
     if (lastMouseButtonMask == 0) {
@@ -705,7 +711,8 @@
     }
     
     // The pointer interaction should cover the visible video region only
-    return [UIPointerRegion regionWithRect:CGRectIntersection(CGRectMake(videoOrigin.x, videoOrigin.y, videoSize.width, videoSize.height), self.bounds) identifier:nil];
+    CGRect visibleVideo = CGRectIntersection([self videoArea], self.bounds);
+    return CGRectIsEmpty(visibleVideo) ? nil : [UIPointerRegion regionWithRect:visibleVideo identifier:nil];
 }
 
 - (UIPointerStyle *)pointerInteraction:(UIPointerInteraction *)interaction styleForRegion:(UIPointerRegion *)region {

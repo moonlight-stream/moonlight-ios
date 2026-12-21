@@ -160,20 +160,30 @@
 
     UIScreen* screen = window.windowScene.screen ?: window.screen ?: [UIScreen mainScreen];
     CGRect bounds = window != nil ? window.bounds : screen.bounds;
+    CGFloat nativeScale = screen.nativeScale > 0 ? screen.nativeScale : screen.scale;
+    CGSize pixels = CGSizeMake(bounds.size.width * nativeScale, bounds.size.height * nativeScale);
 
-    CGFloat width = bounds.size.width;
+    CGRect screenBounds = screen.coordinateSpace.bounds;
+    CGRect windowOnScreen = window == nil ? screenBounds : [window convertRect:bounds toCoordinateSpace:screen.coordinateSpace];
+    if (CGRectEqualToRect(windowOnScreen, screenBounds)) {
+        // A downsampled panel's native dimensions need not equal points times nativeScale.
+        CGSize nativeSize = screen.nativeBounds.size;
+        if ((nativeSize.width > nativeSize.height) != (bounds.size.width > bounds.size.height)) {
+            nativeSize = CGSizeMake(nativeSize.height, nativeSize.width);
+        }
+        pixels = nativeSize;
+    }
+
     if (safeArea && window != nil) {
         // The video is centered, so leave room for the larger inset on both sides
         // (the insets are one-sided on displays like those of iPhone Duo)
-        width -= 2 * MAX(window.safeAreaInsets.left, window.safeAreaInsets.right);
+        CGFloat horizontalScale = bounds.size.width > 0 ? pixels.width / bounds.size.width : nativeScale;
+        pixels.width -= 2 * MAX(window.safeAreaInsets.left, window.safeAreaInsets.right) * horizontalScale;
     }
 
-    // Use the native scale rather than the UI scale, so we match the physical pixels
-    // of displays that downsample the UI (like the inner display of iPhone Duo, which
-    // renders at 3x but has a 2670x1878 panel). Video encoders require even dimensions.
-    CGFloat nativeScale = screen.nativeScale > 0 ? screen.nativeScale : screen.scale;
-    NSInteger pixelWidth = MAX(256L, lround(width * nativeScale) & ~1L);
-    NSInteger pixelHeight = MAX(256L, lround(bounds.size.height * nativeScale) & ~1L);
+    // Video encoders require even dimensions.
+    NSInteger pixelWidth = MAX(256L, lround(pixels.width) & ~1L);
+    NSInteger pixelHeight = MAX(256L, lround(pixels.height) & ~1L);
     return CGSizeMake(pixelWidth, pixelHeight);
 }
 

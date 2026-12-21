@@ -115,7 +115,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     _controllerSupport = [[ControllerSupport alloc] initWithConfig:self.streamConfig delegate:self];
     _inactivityTimer = nil;
     
-    _streamView = [[StreamView alloc] initWithFrame:self.view.frame];
+    _streamView = [[StreamView alloc] initWithFrame:self.view.bounds];
     [_streamView setupStreamView:_controllerSupport interactionDelegate:self config:self.streamConfig];
     
 #if TARGET_OS_TV
@@ -201,7 +201,10 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     
     // Only enable scroll and zoom in absolute touch mode
     if (_settings.absoluteTouchMode) {
-        _scrollView = [[UIScrollView alloc] initWithFrame:self.view.frame];
+        _scrollView = [[UIScrollView alloc] initWithFrame:self.view.bounds];
+        _scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+        _streamView.frame = _scrollView.bounds;
+        _scrollView.contentSize = _streamView.bounds.size;
 #if !TARGET_OS_TV
         [_scrollView.panGestureRecognizer setMinimumNumberOfTouches:2];
 #endif
@@ -232,10 +235,15 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     // filling it. The StreamView will adapt the video and on-screen controls.
     CGRect bounds = self.view.bounds;
     if (_scrollView != nil) {
-        if (!CGRectEqualToRect(_scrollView.frame, bounds)) {
+        BOOL viewportResized = !CGSizeEqualToSize(_scrollView.bounds.size, bounds.size);
+        if (viewportResized) {
             [_scrollView setZoomScale:1.0f animated:NO];
+        }
+        if (!CGRectEqualToRect(_scrollView.frame, bounds)) {
             _scrollView.frame = bounds;
-            _streamView.frame = bounds;
+        }
+        if (viewportResized) {
+            _streamView.frame = (CGRect){CGPointZero, bounds.size};
             _scrollView.contentSize = bounds.size;
         }
     }
@@ -243,16 +251,28 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         _streamView.frame = bounds;
     }
 
-    _stageLabel.center = CGPointMake(bounds.size.width / 2, bounds.size.height / 2);
-    _spinner.center = CGPointMake(bounds.size.width / 2, bounds.size.height / 2 - _stageLabel.frame.size.height - _spinner.frame.size.height);
-    _tipLabel.center = CGPointMake(bounds.size.width / 2, bounds.size.height * 0.9);
-    if (_overlayView != nil) {
-        _overlayView.center = CGPointMake(bounds.size.width / 2, _overlayView.frame.size.height / 2);
-    }
+    CGRect safeBounds = UIEdgeInsetsInsetRect(bounds, self.view.safeAreaInsets);
+    CGFloat centerX = CGRectGetMidX(safeBounds);
+    [_stageLabel sizeToFit];
+    [_tipLabel sizeToFit];
+    _stageLabel.bounds = (CGRect){CGPointZero, {MIN(CGRectGetWidth(_stageLabel.bounds), CGRectGetWidth(safeBounds)),
+                                               CGRectGetHeight(_stageLabel.bounds)}};
+    _tipLabel.bounds = (CGRect){CGPointZero, {MIN(CGRectGetWidth(_tipLabel.bounds), CGRectGetWidth(safeBounds)),
+                                             CGRectGetHeight(_tipLabel.bounds)}};
+    _stageLabel.center = CGPointMake(centerX, CGRectGetMidY(safeBounds));
+    _spinner.center = CGPointMake(centerX, CGRectGetMidY(safeBounds) - _stageLabel.frame.size.height - _spinner.frame.size.height);
+    _tipLabel.center = CGPointMake(centerX, MIN(CGRectGetMinY(bounds) + CGRectGetHeight(bounds) * 0.9,
+                                               CGRectGetMaxY(safeBounds) - CGRectGetHeight(_tipLabel.bounds) / 2));
+    [self layoutOverlayInSafeBounds:safeBounds];
 }
 
 - (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView {
     return _streamView;
+}
+
+- (void)viewSafeAreaInsetsDidChange {
+    [super viewSafeAreaInsetsDidChange];
+    [self.view setNeedsLayout];
 }
 
 - (void)willMoveToParentViewController:(UIViewController *)parent {
@@ -301,6 +321,18 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     });
 }
 
+- (void)layoutOverlayInSafeBounds:(CGRect)safeBounds {
+    if (_overlayView == nil || _overlayView.hidden || CGRectIsEmpty(safeBounds)) {
+        return;
+    }
+
+    CGSize size = [_overlayView sizeThatFits:CGSizeMake(CGRectGetWidth(safeBounds), CGFLOAT_MAX)];
+    size.width = MIN(ceil(size.width), CGRectGetWidth(safeBounds));
+    size.height = MIN(ceil(size.height), CGRectGetHeight(safeBounds));
+    _overlayView.frame = CGRectMake(CGRectGetMidX(safeBounds) - size.width / 2, CGRectGetMinY(safeBounds),
+                                    size.width, size.height);
+}
+
 - (void)updateOverlayText:(NSString*)text {
     if (_overlayView == nil) {
         _overlayView = [[UITextView alloc] init];
@@ -328,17 +360,9 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     }
     
     if (text != nil) {
-        // We set our bounds to the maximum width in order to work around a bug where
-        // sizeToFit interacts badly with the UITextView's line breaks, causing the
-        // width to get smaller and smaller each time as more line breaks are inserted.
-        [_overlayView setBounds:CGRectMake(self.view.frame.origin.x,
-                                           _overlayView.frame.origin.y,
-                                           self.view.frame.size.width,
-                                           _overlayView.frame.size.height)];
         [_overlayView setText:text];
-        [_overlayView sizeToFit];
-        [_overlayView setCenter:CGPointMake(self.view.frame.size.width / 2, _overlayView.frame.size.height / 2)];
         [_overlayView setHidden:NO];
+        [self layoutOverlayInSafeBounds:UIEdgeInsetsInsetRect(self.view.bounds, self.view.safeAreaInsets)];
     }
     else {
         [_overlayView setHidden:YES];
@@ -526,8 +550,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         NSString* lowerCase = [NSString stringWithFormat:@"%s in progress...", stageName];
         NSString* titleCase = [[[lowerCase substringToIndex:1] uppercaseString] stringByAppendingString:[lowerCase substringFromIndex:1]];
         [self->_stageLabel setText:titleCase];
-        [self->_stageLabel sizeToFit];
-        self->_stageLabel.center = CGPointMake(self.view.frame.size.width / 2, self->_stageLabel.center.y);
+        [self.view setNeedsLayout];
     });
 }
 

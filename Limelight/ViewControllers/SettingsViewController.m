@@ -26,9 +26,6 @@ enum {
     NSInteger _lastSelectedResolutionIndex;
     BOOL _safeAreaPadded;
     CGSize _resolutionTable[RESOLUTION_TABLE_SIZE];
-    CGSize _lastWindowSize;
-    UIEdgeInsets _lastWindowSafeAreaInsets;
-    CGFloat _lastWindowNativeScale;
 }
 
 @dynamic overrideUserInterfaceStyle;
@@ -101,21 +98,15 @@ static const int bitrateTable[] = {
         return NO;
     }
 
-    CGSize windowSize = window.bounds.size;
-    UIEdgeInsets safeInsets = window.safeAreaInsets;
-    CGFloat nativeScale = (window.windowScene.screen ?: window.screen).nativeScale;
-    if (CGSizeEqualToSize(windowSize, _lastWindowSize) &&
-        UIEdgeInsetsEqualToEdgeInsets(safeInsets, _lastWindowSafeAreaInsets) &&
-        nativeScale == _lastWindowNativeScale) {
+    CGSize safeResolution = [Utils getDisplayResolutionForWindow:window safeArea:YES];
+    CGSize fullResolution = [Utils getDisplayResolutionForWindow:window safeArea:NO];
+    if (CGSizeEqualToSize(safeResolution, _resolutionTable[RESOLUTION_TABLE_SAFE_AREA_INDEX]) &&
+        CGSizeEqualToSize(fullResolution, _resolutionTable[RESOLUTION_TABLE_FULL_INDEX])) {
         return NO;
     }
 
-    _lastWindowSize = windowSize;
-    _lastWindowSafeAreaInsets = safeInsets;
-    _lastWindowNativeScale = nativeScale;
-
-    _resolutionTable[RESOLUTION_TABLE_SAFE_AREA_INDEX] = [Utils getDisplayResolutionForWindow:window safeArea:YES];
-    _resolutionTable[RESOLUTION_TABLE_FULL_INDEX] = [Utils getDisplayResolutionForWindow:window safeArea:NO];
+    _resolutionTable[RESOLUTION_TABLE_SAFE_AREA_INDEX] = safeResolution;
+    _resolutionTable[RESOLUTION_TABLE_FULL_INDEX] = fullResolution;
     return YES;
 }
 
