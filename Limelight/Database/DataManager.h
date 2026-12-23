@@ -33,6 +33,7 @@
 
 - (NSArray*) getHosts;
 - (void) updateHost:(TemporaryHost*)host;
+- (void) updateExistingHost:(TemporaryHost*)host;
 - (void) updateAppsForExistingHost:(TemporaryHost *)host;
 - (void) removeHost:(TemporaryHost*)host;
 - (void) removeApp:(TemporaryApp*)app;

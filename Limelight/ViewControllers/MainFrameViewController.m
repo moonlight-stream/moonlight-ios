@@ -110,7 +110,7 @@ static NSMutableSet* hostList;
         self->_selectedHost.serverCert = [self->_selectedHost isCaTrustedIdentity] ? nil : serverCert;
         self->_selectedHost.pairState = PairStatePaired;
         DataManager* dataMan = [[DataManager alloc] init];
-        [dataMan updateHost:self->_selectedHost];
+        [dataMan updateExistingHost:self->_selectedHost];
         
         [self->_pairAlert dismissViewControllerAnimated:YES completion:nil];
         self->_pairAlert = nil;

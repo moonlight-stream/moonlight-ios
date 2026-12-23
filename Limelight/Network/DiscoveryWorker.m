@@ -245,13 +245,17 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
             }
             // Else: paired self-signed host — HttpManager enforced pinned serverCert over HTTPS (no HTTP fallback on TLS error)
             
+            if (self.cancelled) {
+                return;
+            }
+            
             receivedResponse = YES;
             _host.activeAddress = address;
             [serverInfoResp populateHost:_host];
             
-            // Update the database using the response
+            // Update the database using the response (without resurrecting deleted hosts)
             DataManager *dataManager = [[DataManager alloc] init];
-            [dataManager updateHost:_host];
+            [dataManager updateExistingHost:_host];
             break;
         }
         
@@ -261,7 +265,11 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
         }
     }
 
-    _host.state = receivedResponse ? StateOnline : StateOffline;
+    if (!receivedResponse && !self.cancelled) {
+        _host.state = StateOffline;
+    } else if (receivedResponse) {
+        _host.state = StateOnline;
+    }
     if (receivedResponse) {
         Log(LOG_D, @"Received response from: %@\n{\n\t address:%@ \n\t localAddress:%@ \n\t externalAddress:%@ \n\t ipv6Address:%@ \n\t uuid:%@ \n\t serverId:%@ \n\t mac:%@ \n\t pairState:%d \n\t online:%d \n\t activeAddress:%@ \n}", _host.name, _host.address, _host.localAddress, _host.externalAddress, _host.ipv6Address, _host.uuid, _host.serverId, _host.mac, _host.pairState, _host.state, _host.activeAddress);
     }

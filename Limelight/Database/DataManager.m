@@ -78,11 +78,14 @@
     }];
 }
 
-- (void) updateHost:(TemporaryHost *)host {
+- (void) updateHost:(TemporaryHost *)host createIfMissing:(BOOL)createIfMissing {
     [_managedObjectContext performBlockAndWait:^{
-        // Add a new persistent managed object if one doesn't exist
+        // Add a new persistent managed object if one doesn't exist (and allowed)
         Host* parent = [self getHostForTemporaryHost:host withHostRecords:[self fetchRecords:@"Host"]];
         if (parent == nil) {
+            if (!createIfMissing) {
+                return;
+            }
             NSEntityDescription* entity = [NSEntityDescription entityForName:@"Host" inManagedObjectContext:self->_managedObjectContext];
             parent = [[Host alloc] initWithEntity:entity insertIntoManagedObjectContext:self->_managedObjectContext];
         }
@@ -92,6 +95,14 @@
         
         [self saveData];
     }];
+}
+
+- (void) updateHost:(TemporaryHost *)host {
+    [self updateHost:host createIfMissing:YES];
+}
+
+- (void) updateExistingHost:(TemporaryHost *)host {
+    [self updateHost:host createIfMissing:NO];
 }
 
 - (void) updateAppsForExistingHost:(TemporaryHost *)host {

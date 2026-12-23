@@ -285,7 +285,7 @@
                 if (needsHttpsServerInfo) {
                     existingHost.pairState = host.pairState;
                 }
-                [dataManager updateHost:existingHost];
+                [dataManager updateExistingHost:existingHost];
             }
             callback(nil, @"Host information updated");
         } else {
@@ -561,7 +561,7 @@
             if (needsHttpsServerInfo) {
                 existingHost.pairState = host.pairState;
             }
-            [dataManager updateHost:existingHost];
+            [dataManager updateExistingHost:existingHost];
         }
         Log(LOG_D, @"Found existing host through MDNS: %@", host.name);
     }
