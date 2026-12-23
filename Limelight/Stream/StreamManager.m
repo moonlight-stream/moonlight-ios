@@ -193,7 +193,7 @@
             _config.height,
             stats.totalFrames / interval,
             [_connection getActiveCodecName],
-            stats.networkDroppedFrames / interval,
+            VideoStatsNetworkDropPercent(&stats),
             latencyString,
             hostProcessingString];
 }

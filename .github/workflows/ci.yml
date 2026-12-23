@@ -49,5 +49,9 @@ jobs:
       - name: Build Debug
         run: xcodebuild -project Moonlight.xcodeproj -scheme "${{ matrix.scheme }}" -configuration Debug -sdk ${{ matrix.sdk }} clean build
 
+      - name: Test
+        if: matrix.platform == 'tvOS'
+        run: xcodebuild -project Moonlight.xcodeproj -scheme "${{ matrix.scheme }}" -configuration Debug -destination 'platform=tvOS Simulator,name=Apple TV 4K (4th generation)' test
+
       - name: Build Release
         run: xcodebuild -project Moonlight.xcodeproj -scheme "${{ matrix.scheme }}" -configuration Release -sdk ${{ matrix.sdk }} clean build

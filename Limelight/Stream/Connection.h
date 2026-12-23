@@ -8,20 +8,10 @@
 
 #import "VideoDecoderRenderer.h"
 #import "StreamConfiguration.h"
+#import "VideoStats.h"
 
 #define CONN_TEST_SERVER "ios.conntest.moonlight-stream.org"
 
-typedef struct {
-    CFTimeInterval startTime;
-    CFTimeInterval endTime;
-    int totalFrames;
-    int receivedFrames;
-    int networkDroppedFrames;
-    int totalHostProcessingLatency;
-    int framesWithHostProcessingLatency;
-    int maxHostProcessingLatency;
-    int minHostProcessingLatency;
-} video_stats_t;
 
 @interface Connection : NSOperation <NSStreamDelegate>
 
