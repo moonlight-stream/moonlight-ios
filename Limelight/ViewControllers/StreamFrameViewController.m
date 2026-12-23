@@ -203,6 +203,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
     if (_settings.absoluteTouchMode) {
         _scrollView = [[UIScrollView alloc] initWithFrame:self.view.frame];
 #if !TARGET_OS_TV
+        // A top-edge tap should click the host without moving the zoomed viewport.
+        _scrollView.scrollsToTop = NO;
         [_scrollView.panGestureRecognizer setMinimumNumberOfTouches:2];
 #endif
         [_scrollView setShowsHorizontalScrollIndicator:NO];
