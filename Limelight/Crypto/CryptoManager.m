@@ -278,6 +278,22 @@ static NSData* cert = nil;
     return serverId;
 }
 
++ (BOOL) derCert:(NSData*)peerCertDer matchesPinnedSelfSignedDerCert:(NSData*)expectedCertDer {
+    if (peerCertDer.length == 0 || expectedCertDer.length == 0) {
+        return NO;
+    }
+    if ([peerCertDer isEqualToData:expectedCertDer]) {
+        return YES;
+    }
+
+    NSString* expectedSpkiId = [CryptoManager computeSelfSignedServerIdFromDerCert:expectedCertDer];
+    if (expectedSpkiId.length == 0) {
+        return NO;
+    }
+    NSString* peerSpkiId = [CryptoManager computeSelfSignedServerIdFromDerCert:peerCertDer];
+    return peerSpkiId.length > 0 && [expectedSpkiId isEqualToString:peerSpkiId];
+}
+
 + (BOOL) legacyPairedDerCert:(NSData*)derCertBytes
              matchesIdentity:(NSString*)verifiedServerId
                   forAddress:(NSString*)addressPortString

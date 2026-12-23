@@ -28,6 +28,7 @@
     NSString* _baseHTTPURL;
     NSString* _uniqueId;
     NSData* _serverCert;
+    NSData* _renewedServerCert;
     BOOL _preferHttps;
     unsigned short _httpsPort;
     BOOL _isRawRequest;
@@ -51,6 +52,10 @@
 
 - (void) setServerCert:(NSData*) serverCert {
     _serverCert = serverCert;
+}
+
+- (NSData*) serverCert {
+    return _serverCert;
 }
 
 - (void) setPreferHttps:(BOOL) preferHttps {
@@ -205,6 +210,7 @@
     
     _isRawRequest = NO;
     _requestPinnedCert = nil;
+    _renewedServerCert = nil;
     _requestCertMismatch = NO;
     
     Log(LOG_D, @"Making Request: %@", request);
@@ -235,12 +241,26 @@
     [urlSession invalidateAndCancel];
     
     BOOL certMismatch = _requestCertMismatch;
+    NSData* renewedCert = _renewedServerCert;
+    _renewedServerCert = nil;
     _requestCertMismatch = NO;
     
     if (respError != nil && certMismatch) {
         respError = [NSError errorWithDomain:NSURLErrorDomain
                                         code:NSURLErrorServerCertificateUntrusted
                                     userInfo:@{NSLocalizedDescriptionKey: @"Server certificate mismatch"}];
+    }
+    
+    if (!respError && renewedCert != nil && _serverCert != nil) {
+        Log(LOG_I, @"Updating pinned server certificate after same-key renewal for %@", _hostAddress);
+        _serverCert = renewedCert;
+        if (_host != nil) {
+            @synchronized (_host) {
+                if (![_host isCaTrustedIdentity]) {
+                    _host.serverCert = renewedCert;
+                }
+            }
+        }
     }
     
     if (!respError && request.response) {
@@ -324,6 +344,7 @@
 
     _isRawRequest = YES;
     _requestPinnedCert = useHttps ? pinnedCert : nil;
+    _renewedServerCert = nil;
     _requestCertMismatch = NO;
 
     Log(LOG_D, @"Making raw request: %@", url);
@@ -347,6 +368,7 @@
     BOOL certMismatch = _requestCertMismatch;
     _isRawRequest = NO;
     _requestPinnedCert = nil;
+    _renewedServerCert = nil;
     _requestCertMismatch = NO;
 
     if (respError != nil) {
@@ -511,15 +533,17 @@
             return;
         }
         
-        if (!CFEqual(actualCertData, (__bridge CFDataRef)expectedCert)) {
+        NSData* actualCertNsData = (__bridge_transfer NSData*)actualCertData;
+        if (![CryptoManager derCert:actualCertNsData matchesPinnedSelfSignedDerCert:expectedCert]) {
             Log(LOG_E, @"Server certificate mismatch");
-            CFRelease(actualCertData);
             _requestCertMismatch = YES;
             completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge, NULL);
             return;
         }
         
-        CFRelease(actualCertData);
+        if (!_isRawRequest && _serverCert != nil && ![actualCertNsData isEqualToData:_serverCert]) {
+            _renewedServerCert = actualCertNsData;
+        }
         
         // Allow TLS handshake to proceed
         completionHandler(NSURLSessionAuthChallengeUseCredential,

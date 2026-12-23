@@ -26,6 +26,7 @@
            preferHttps:(BOOL) preferHttps;
 - (void) setUseTrueUid:(BOOL) useTrueUid;
 - (void) setServerCert:(NSData*) serverCert;
+- (NSData*) serverCert;
 - (void) setPreferHttps:(BOOL) preferHttps;
 - (void) setHttpsPort:(unsigned short) httpsPort;
 - (unsigned short) httpsPort;

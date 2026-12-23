@@ -271,6 +271,10 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
                 return;
             }
             
+            NSData* renewedCert = (!isCaTrusted && serverCert != nil && [hMan serverCert] != nil && ![[hMan serverCert] isEqualToData:serverCert])
+                ? [hMan serverCert]
+                : nil;
+            
             DiscoveryManager* discoveryManager = _discoveryManager;
             if (discoveryManager != nil) {
                 if (![discoveryManager commitPolledHost:_host
@@ -279,7 +283,8 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
                                       verifiedHttpsPort:verifiedHttpsPort
                                        snapshotServerId:serverId
                                      snapshotServerCert:serverCert
-                                       migratedServerId:migratedServerId]) {
+                                       migratedServerId:migratedServerId
+                                      renewedServerCert:renewedCert]) {
                     continue;
                 }
             } else {
@@ -289,6 +294,8 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
                         if ([TemporaryHost isCaTrustedServerId:migratedServerId]) {
                             _host.serverCert = nil;
                         }
+                    } else if (renewedCert != nil) {
+                        _host.serverCert = renewedCert;
                     }
                     _host.activeAddress = address;
                     [serverInfoResp populateHost:_host];

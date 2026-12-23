@@ -216,6 +216,9 @@
                 }
             }
             [httpsResp populateHost:host];
+            if (!isCaTrusted && [httpsMan serverCert] != nil && ![existingCert isEqualToData:[httpsMan serverCert]]) {
+                host.serverCert = [httpsMan serverCert];
+            }
         }
         
         // Check if this is a new PC
@@ -425,6 +428,11 @@
                         if (currentNeedsHttps) {
                             target.pairState = host.pairState;
                         }
+                        if (!isCaTrusted && host.serverCert != nil && currentInitialCert != nil &&
+                            [currentInitialCert isEqualToData:target.serverCert] &&
+                            ![host.serverCert isEqualToData:target.serverCert]) {
+                            target.serverCert = host.serverCert;
+                        }
                         target.activeAddress = host.activeAddress;
                         target.state = host.state;
                         if (committedHostOut != NULL) {
@@ -476,6 +484,7 @@
             }
             [httpsResp populateHost:host];
             currentInitialCert = certToVerify;
+            host.serverCert = [httpsMan serverCert] ?: certToVerify;
             currentNeedsHttps = YES;
         }
     }
@@ -487,7 +496,8 @@
         verifiedHttpsPort:(unsigned short)verifiedHttpsPort
          snapshotServerId:(NSString*)snapshotServerId
        snapshotServerCert:(NSData*)snapshotServerCert
-         migratedServerId:(NSString*)migratedServerId {
+         migratedServerId:(NSString*)migratedServerId
+        renewedServerCert:(NSData*)renewedServerCert {
     ServerInfoResponse* serverInfoResp = (ServerInfoResponse*)response;
     @synchronized (_hostQueue) {
         if (![_hostQueue containsObject:host]) {
@@ -545,6 +555,11 @@
                 // Host was paired concurrently during this unpaired HTTP poll;
                 // refuse to overwrite pairState with stale HTTP-only state.
                 return NO;
+            }
+            
+            if (!isCaTrusted && renewedServerCert != nil && snapshotServerCert != nil &&
+                [snapshotServerCert isEqualToData:host.serverCert]) {
+                host.serverCert = renewedServerCert;
             }
             
             host.activeAddress = address;
@@ -756,6 +771,9 @@
                 }
             }
             [httpsResp populateHost:host];
+            if (!isCaTrusted && [httpsMan serverCert] != nil && ![existingCert isEqualToData:[httpsMan serverCert]]) {
+                host.serverCert = [httpsMan serverCert];
+            }
         }
         
         verifiedHttpsPort = httpsPort;

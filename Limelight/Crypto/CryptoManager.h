@@ -22,6 +22,7 @@
                                           timeoutMs:(uint32_t)timeoutMs
                                              status:(int*)outStatus;
 + (NSString*) computeSelfSignedServerIdFromDerCert:(NSData*)derCertBytes;
++ (BOOL) derCert:(NSData*)peerCertDer matchesPinnedSelfSignedDerCert:(NSData*)expectedCertDer;
 + (BOOL) legacyPairedDerCert:(NSData*)derCertBytes
              matchesIdentity:(NSString*)verifiedServerId
                   forAddress:(NSString*)addressPortString

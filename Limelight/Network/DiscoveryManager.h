@@ -38,6 +38,7 @@
         verifiedHttpsPort:(unsigned short)verifiedHttpsPort
          snapshotServerId:(NSString*)snapshotServerId
        snapshotServerCert:(NSData*)snapshotServerCert
-         migratedServerId:(NSString*)migratedServerId;
+         migratedServerId:(NSString*)migratedServerId
+        renewedServerCert:(NSData*)renewedServerCert;
 
 @end
