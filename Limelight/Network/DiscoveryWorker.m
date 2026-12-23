@@ -51,30 +51,32 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
 - (NSArray*) getHostAddressList {
     NSMutableArray *array = [[NSMutableArray alloc] initWithCapacity:5];
 
-    if (_host.activeAddress != nil) {
-        [array addObject:_host.activeAddress];
-    }
-    if ([_host isCaTrustedIdentity]) {
-        // For CA-trusted hosts, try the verified manual DNS hostname ahead of IP literals
-        if (_host.address != nil) {
-            [array addObject:_host.address];
+    @synchronized (_host) {
+        if (_host.activeAddress != nil) {
+            [array addObject:_host.activeAddress];
         }
-        if (_host.localAddress != nil) {
-            [array addObject:_host.localAddress];
+        if ([_host isCaTrustedIdentity]) {
+            // For CA-trusted hosts, try the verified manual DNS hostname ahead of IP literals
+            if (_host.address != nil) {
+                [array addObject:_host.address];
+            }
+            if (_host.localAddress != nil) {
+                [array addObject:_host.localAddress];
+            }
+        } else {
+            if (_host.localAddress != nil) {
+                [array addObject:_host.localAddress];
+            }
+            if (_host.address != nil) {
+                [array addObject:_host.address];
+            }
         }
-    } else {
-        if (_host.localAddress != nil) {
-            [array addObject:_host.localAddress];
+        if (_host.externalAddress != nil) {
+            [array addObject:_host.externalAddress];
         }
-        if (_host.address != nil) {
-            [array addObject:_host.address];
+        if (_host.ipv6Address != nil) {
+            [array addObject:_host.ipv6Address];
         }
-    }
-    if (_host.externalAddress != nil) {
-        [array addObject:_host.externalAddress];
-    }
-    if (_host.ipv6Address != nil) {
-        [array addObject:_host.ipv6Address];
     }
     
     // Remove duplicate addresses from the list.
@@ -107,12 +109,18 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
 - (void) discoverHost {
     BOOL receivedResponse = NO;
     NSArray *addresses = [self getHostAddressList];
+    State initialState = StateUnknown;
+    NSString* initialHostName = nil;
+    @synchronized (_host) {
+        initialState = _host.state;
+        initialHostName = _host.name;
+    }
     
-    Log(LOG_D, @"%@ has %d unique addresses", _host.name, [addresses count]);
+    Log(LOG_D, @"%@ has %d unique addresses", initialHostName, [addresses count]);
     
     // Give the PC 2 tries to respond before declaring it offline if we've seen it before.
     // If this is an unknown PC, update the status after 1 attempt to get the UI refreshed quickly.
-    for (int i = 0; i < (_host.state == StateUnknown ? 1 : 2); i++) {
+    for (int i = 0; i < (initialState == StateUnknown ? 1 : 2); i++) {
         for (NSString *address in addresses) {
             if (self.cancelled) {
                 // Get out without updating the status because
@@ -121,14 +129,29 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
                 return;
             }
             
-            BOOL isCaTrusted = [_host isCaTrustedIdentity];
-            unsigned short initialHttpsPort = (_host.state == StateOnline && [address isEqualToString:_host.activeAddress])
-                ? _host.httpsPort
-                : 0;
-            BOOL useTrueUid = _host.uuid.length > 0 && !_host.isNvidiaServerSoftware;
+            NSString* hostUuid = nil;
+            NSString* hostName = nil;
+            NSString* serverId = nil;
+            NSData* serverCert = nil;
+            BOOL isNvidiaServerSoftware = YES;
+            unsigned short initialHttpsPort = 0;
+            @synchronized (_host) {
+                hostUuid = _host.uuid;
+                hostName = _host.name;
+                serverId = _host.serverId;
+                BOOL isCaSnapshot = [TemporaryHost isCaTrustedServerId:serverId];
+                serverCert = isCaSnapshot ? nil : _host.serverCert;
+                isNvidiaServerSoftware = _host.isNvidiaServerSoftware;
+                initialHttpsPort = (_host.state == StateOnline && [address isEqualToString:_host.activeAddress])
+                    ? _host.httpsPort
+                    : 0;
+            }
+            
+            BOOL isCaTrusted = [TemporaryHost isCaTrustedServerId:serverId];
+            BOOL useTrueUid = hostUuid.length > 0 && !isNvidiaServerSoftware;
             HttpManager* hMan = [[HttpManager alloc] initWithAddress:address
                                                            httpsPort:initialHttpsPort
-                                                          serverCert:(isCaTrusted ? nil : _host.serverCert)
+                                                          serverCert:(isCaTrusted ? nil : serverCert)
                                                           useTrueUid:useTrueUid
                                                          preferHttps:isCaTrusted];
             ServerInfoResponse* serverInfoResp = [[ServerInfoResponse alloc] init];
@@ -146,11 +169,12 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
                 : 47984;
             unsigned short verifiedHttpsPort = responseHttpsPort;
             NSString* responseLegacyUniqueId = [[serverInfoResp getStringTag:TAG_UNIQUE_ID] trim];
+            NSString* migratedServerId = nil;
             
-            if (_host.serverId.length == 0) {
+            if (serverId.length == 0) {
                 // Unmigrated legacy host: verify legacy uniqueid once, then migrate to the new identity
-                if (![responseLegacyUniqueId isEqualToString:_host.uuid]) {
-                    Log(LOG_I, @"Received response from incorrect legacy host: %@ expected: %@", responseLegacyUniqueId, _host.uuid);
+                if (![responseLegacyUniqueId isEqualToString:hostUuid]) {
+                    Log(LOG_I, @"Received response from incorrect legacy host: %@ expected: %@", responseLegacyUniqueId, hostUuid);
                     continue;
                 }
                 
@@ -162,11 +186,11 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
                     continue;
                 }
                 
-                if (![CryptoManager legacyPairedDerCert:_host.serverCert
+                if (![CryptoManager legacyPairedDerCert:serverCert
                                         matchesIdentity:verifiedServerId
                                              forAddress:address
                                               httpsPort:verifiedHttpsPort]) {
-                    Log(LOG_W, @"Saved legacy certificate for %@ does not match verified identity at %@", _host.name, address);
+                    Log(LOG_W, @"Saved legacy certificate for %@ does not match verified identity at %@", hostName, address);
                     continue;
                 }
                 
@@ -174,7 +198,7 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
                 if (discoveryManager != nil) {
                     TemporaryHost* owner = [discoveryManager findHostByServerId:verifiedServerId];
                     if (owner != nil && owner != _host) {
-                        Log(LOG_W, @"Refusing to migrate %@ to server ID already owned by %@", _host.name, owner.name);
+                        Log(LOG_W, @"Refusing to migrate %@ to server ID already owned by %@", hostName, owner.name);
                         continue;
                     }
                 }
@@ -193,7 +217,7 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
                         continue;
                     }
                     NSString* httpsLegacyUniqueId = [[serverInfoResp getStringTag:TAG_UNIQUE_ID] trim];
-                    if (![httpsLegacyUniqueId isEqualToString:_host.uuid]) {
+                    if (![httpsLegacyUniqueId isEqualToString:hostUuid]) {
                         continue;
                     }
                     NSInteger parsedRecheckedPort = 0;
@@ -202,60 +226,80 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
                         : 47984;
                     if (recheckedHttpsPort != verifiedHttpsPort) {
                         Log(LOG_W, @"HTTPS serverinfo reported unexpected HttpsPort %u while migrating CA-trusted host %@ (expected %u)",
-                            recheckedHttpsPort, _host.name, verifiedHttpsPort);
+                            recheckedHttpsPort, hostName, verifiedHttpsPort);
                         continue;
                     }
-                    _host.serverCert = nil;
                 }
                 
-                _host.serverId = verifiedServerId;
-                Log(LOG_I, @"Migrated host %@ to server ID %@", _host.name, verifiedServerId);
+                migratedServerId = verifiedServerId;
             } else if (isCaTrusted) {
                 if (initialHttpsPort == 0) {
                     // For CA-trusted hosts, verify the CA identity whenever we rediscovered the HTTPS port.
                     if ([hMan httpsPort] != 0 && responseHttpsPort != [hMan httpsPort]) {
                         Log(LOG_W, @"HTTPS serverinfo reported unexpected HttpsPort %u for CA-trusted host %@ (expected %u)",
-                            responseHttpsPort, _host.name, [hMan httpsPort]);
+                            responseHttpsPort, hostName, [hMan httpsPort]);
                         continue;
                     }
                     NSString* verifiedServerId = [CryptoManager fetchVerifiedServerIdentityForAddress:address
                                                                                             httpsPort:verifiedHttpsPort
                                                                                             timeoutMs:IDENTITY_POLL_TIMEOUT_MS
                                                                                                status:NULL];
-                    if (verifiedServerId.length == 0 || ![verifiedServerId isEqualToString:_host.serverId]) {
-                        Log(LOG_I, @"Found unexpected PC at %@ looking for %@", address, _host.name);
+                    if (verifiedServerId.length == 0 || ![verifiedServerId isEqualToString:serverId]) {
+                        Log(LOG_I, @"Found unexpected PC at %@ looking for %@", address, hostName);
                         continue;
                     }
                 } else if (responseHttpsPort != initialHttpsPort) {
                     // Steady-state poll returned a different HTTPS port than the one bound to this CA identity
                     Log(LOG_W, @"Unexpected HttpsPort change for CA-trusted host %@ (%u -> %u)",
-                        _host.name, initialHttpsPort, responseHttpsPort);
+                        hostName, initialHttpsPort, responseHttpsPort);
                     continue;
                 }
-            } else if (_host.serverCert == nil) {
+            } else if (serverCert == nil) {
                 // Unpaired self-signed host: prove private-key possession matches our stored SPKI serverId
                 NSString* verifiedServerId = [CryptoManager fetchVerifiedServerIdentityForAddress:address
                                                                                         httpsPort:verifiedHttpsPort
                                                                                         timeoutMs:IDENTITY_POLL_TIMEOUT_MS
                                                                                            status:NULL];
-                if (verifiedServerId.length == 0 || ![verifiedServerId isEqualToString:_host.serverId]) {
-                    Log(LOG_I, @"Found unexpected PC at %@ looking for %@", address, _host.name);
+                if (verifiedServerId.length == 0 || ![verifiedServerId isEqualToString:serverId]) {
+                    Log(LOG_I, @"Found unexpected PC at %@ looking for %@", address, hostName);
                     continue;
                 }
             }
-            // Else: paired self-signed host — HttpManager enforced pinned serverCert over HTTPS (no HTTP fallback on TLS error)
+            // Else: paired self-signed host — HttpManager enforced pinned cert / same-SPKI self-signed cert over HTTPS
             
             if (self.cancelled) {
                 return;
             }
             
-            receivedResponse = YES;
-            _host.activeAddress = address;
-            [serverInfoResp populateHost:_host];
+            DiscoveryManager* discoveryManager = _discoveryManager;
+            if (discoveryManager != nil) {
+                if (![discoveryManager commitPolledHost:_host
+                                                address:address
+                                               response:serverInfoResp
+                                      verifiedHttpsPort:verifiedHttpsPort
+                                       snapshotServerId:serverId
+                                     snapshotServerCert:serverCert
+                                       migratedServerId:migratedServerId]) {
+                    continue;
+                }
+            } else {
+                @synchronized (_host) {
+                    if (migratedServerId.length > 0) {
+                        _host.serverId = migratedServerId;
+                        if ([TemporaryHost isCaTrustedServerId:migratedServerId]) {
+                            _host.serverCert = nil;
+                        }
+                    }
+                    _host.activeAddress = address;
+                    [serverInfoResp populateHost:_host];
+                    _host.state = StateOnline;
+                }
+            }
             
             // Update the database using the response (without resurrecting deleted hosts)
             DataManager *dataManager = [[DataManager alloc] init];
             [dataManager updateExistingHost:_host];
+            receivedResponse = YES;
             break;
         }
         
@@ -266,12 +310,14 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
     }
 
     if (!receivedResponse && !self.cancelled) {
-        _host.state = StateOffline;
-    } else if (receivedResponse) {
-        _host.state = StateOnline;
+        @synchronized (_host) {
+            _host.state = StateOffline;
+        }
     }
     if (receivedResponse) {
-        Log(LOG_D, @"Received response from: %@\n{\n\t address:%@ \n\t localAddress:%@ \n\t externalAddress:%@ \n\t ipv6Address:%@ \n\t uuid:%@ \n\t serverId:%@ \n\t mac:%@ \n\t pairState:%d \n\t online:%d \n\t activeAddress:%@ \n}", _host.name, _host.address, _host.localAddress, _host.externalAddress, _host.ipv6Address, _host.uuid, _host.serverId, _host.mac, _host.pairState, _host.state, _host.activeAddress);
+        @synchronized (_host) {
+            Log(LOG_D, @"Received response from: %@\n{\n\t address:%@ \n\t localAddress:%@ \n\t externalAddress:%@ \n\t ipv6Address:%@ \n\t uuid:%@ \n\t serverId:%@ \n\t mac:%@ \n\t pairState:%d \n\t online:%d \n\t activeAddress:%@ \n}", _host.name, _host.address, _host.localAddress, _host.externalAddress, _host.ipv6Address, _host.uuid, _host.serverId, _host.mac, _host.pairState, _host.state, _host.activeAddress);
+        }
     }
 }
 

@@ -83,11 +83,22 @@
 }
 
 - (id) initWithHost:(TemporaryHost*) host {
-    BOOL isCaTrusted = [host isCaTrustedIdentity];
-    self = [self initWithAddress:host.activeAddress
-                      httpsPort:host.httpsPort
-                     serverCert:(isCaTrusted ? nil : host.serverCert)
-                     useTrueUid:!host.isNvidiaServerSoftware
+    BOOL isCaTrusted = NO;
+    NSString* activeAddress = nil;
+    unsigned short httpsPort = 0;
+    NSData* serverCert = nil;
+    BOOL isNvidiaServerSoftware = YES;
+    @synchronized (host) {
+        isCaTrusted = [host isCaTrustedIdentity];
+        activeAddress = host.activeAddress;
+        httpsPort = host.httpsPort;
+        serverCert = isCaTrusted ? nil : host.serverCert;
+        isNvidiaServerSoftware = host.isNvidiaServerSoftware;
+    }
+    self = [self initWithAddress:activeAddress
+                      httpsPort:httpsPort
+                     serverCert:serverCert
+                     useTrueUid:!isNvidiaServerSoftware
                     preferHttps:isCaTrusted];
     _host = host;
     return self;

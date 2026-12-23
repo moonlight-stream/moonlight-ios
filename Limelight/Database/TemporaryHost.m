@@ -69,37 +69,39 @@
 }
 
 - (void) propagateChangesToParent:(Host*)parentHost {
-    // Avoid overwriting existing data with nil if
-    // we don't have everything populated in the temporary
-    // host.
-    if (self.address != nil) {
-        parentHost.address = self.address;
+    @synchronized (self) {
+        // Avoid overwriting existing data with nil if
+        // we don't have everything populated in the temporary
+        // host.
+        if (self.address != nil) {
+            parentHost.address = self.address;
+        }
+        if (self.externalAddress != nil) {
+            parentHost.externalAddress = self.externalAddress;
+        }
+        if (self.localAddress != nil) {
+            parentHost.localAddress = self.localAddress;
+        }
+        if (self.ipv6Address != nil) {
+            parentHost.ipv6Address = self.ipv6Address;
+        }
+        if (self.mac != nil) {
+            parentHost.mac = self.mac;
+        }
+        if (self.serverId.length > 0) {
+            parentHost.serverId = self.serverId;
+        }
+        if ([self isCaTrustedIdentity]) {
+            parentHost.serverCert = nil;
+        } else if (self.serverCert != nil) {
+            parentHost.serverCert = self.serverCert;
+        }
+        parentHost.name = self.name;
+        parentHost.uuid = self.uuid;
+        parentHost.serverCodecModeSupport = self.serverCodecModeSupport;
+        parentHost.pairState = [NSNumber numberWithInt:self.pairState];
+        parentHost.isNvidiaServerSoftware = self.isNvidiaServerSoftware;
     }
-    if (self.externalAddress != nil) {
-        parentHost.externalAddress = self.externalAddress;
-    }
-    if (self.localAddress != nil) {
-        parentHost.localAddress = self.localAddress;
-    }
-    if (self.ipv6Address != nil) {
-        parentHost.ipv6Address = self.ipv6Address;
-    }
-    if (self.mac != nil) {
-        parentHost.mac = self.mac;
-    }
-    if (self.serverId.length > 0) {
-        parentHost.serverId = self.serverId;
-    }
-    if ([self isCaTrustedIdentity]) {
-        parentHost.serverCert = nil;
-    } else if (self.serverCert != nil) {
-        parentHost.serverCert = self.serverCert;
-    }
-    parentHost.name = self.name;
-    parentHost.uuid = self.uuid;
-    parentHost.serverCodecModeSupport = self.serverCodecModeSupport;
-    parentHost.pairState = [NSNumber numberWithInt:self.pairState];
-    parentHost.isNvidiaServerSoftware = self.isNvidiaServerSoftware;
 }
 
 - (NSComparisonResult)compareName:(TemporaryHost *)other {

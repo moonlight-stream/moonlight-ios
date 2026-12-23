@@ -106,11 +106,16 @@ static NSMutableSet* hostList;
 
 - (void)pairSuccessful:(NSData*)serverCert {
     dispatch_async(dispatch_get_main_queue(), ^{
-        // Store the cert from pairing with the host (CA-trusted hosts keep serverCert == nil)
-        self->_selectedHost.serverCert = [self->_selectedHost isCaTrustedIdentity] ? nil : serverCert;
-        self->_selectedHost.pairState = PairStatePaired;
-        DataManager* dataMan = [[DataManager alloc] init];
-        [dataMan updateExistingHost:self->_selectedHost];
+        TemporaryHost* host = self->_selectedHost;
+        if (host != nil) {
+            @synchronized (host) {
+                // Store the cert from pairing with the host (CA-trusted hosts keep serverCert == nil)
+                host.serverCert = [host isCaTrustedIdentity] ? nil : serverCert;
+                host.pairState = PairStatePaired;
+            }
+            DataManager* dataMan = [[DataManager alloc] init];
+            [dataMan updateExistingHost:host];
+        }
         
         [self->_pairAlert dismissViewControllerAnimated:YES completion:nil];
         self->_pairAlert = nil;
@@ -455,7 +460,9 @@ static NSMutableSet* hostList;
                 });
             } else {
                 // Update the host object with this data
-                [serverInfoResp populateHost:host];
+                @synchronized (host) {
+                    [serverInfoResp populateHost:host];
+                }
                 [hMan setUseTrueUid:!host.isNvidiaServerSoftware];
                 if (host.pairState == PairStatePaired) {
                     Log(LOG_I, @"Already Paired");
@@ -851,7 +858,9 @@ static NSMutableSet* hostList;
                                                     }
                                                     else if ([serverInfoResp isStatusOk]) {
                                                         // Update the host object with this info
-                                                        [serverInfoResp populateHost:app.host];
+                                                        @synchronized (app.host) {
+                                                            [serverInfoResp populateHost:app.host];
+                                                        }
                                                     }
                                                 }
                                                 [self->_discMan resumeDiscoveryForHost:app.host];

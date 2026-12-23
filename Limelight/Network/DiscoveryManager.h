@@ -32,5 +32,12 @@
                                   address:(NSString*)address
                                 httpsPort:(unsigned short)httpsPort
                          verifiedServerId:(NSString*)verifiedServerId;
+- (BOOL) commitPolledHost:(TemporaryHost*)host
+                  address:(NSString*)address
+                 response:(id)response
+        verifiedHttpsPort:(unsigned short)verifiedHttpsPort
+         snapshotServerId:(NSString*)snapshotServerId
+       snapshotServerCert:(NSData*)snapshotServerCert
+         migratedServerId:(NSString*)migratedServerId;
 
 @end

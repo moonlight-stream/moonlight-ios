@@ -174,11 +174,17 @@
         }
         
         BOOL isCaTrusted = [TemporaryHost isCaTrustedServerId:verifiedServerId];
-        BOOL needsHttpsServerInfo = isCaTrusted || (existingHost != nil && existingHost.serverCert != nil);
+        NSData* existingCert = nil;
+        if (existingHost != nil && !isCaTrusted) {
+            @synchronized (existingHost) {
+                existingCert = existingHost.serverCert;
+            }
+        }
+        BOOL needsHttpsServerInfo = isCaTrusted || existingCert != nil;
         if (needsHttpsServerInfo) {
             HttpManager* httpsMan = [[HttpManager alloc] initWithAddress:hostAddress
                                                                httpsPort:verifiedHttpsPort
-                                                              serverCert:(isCaTrusted ? nil : existingHost.serverCert)
+                                                              serverCert:(isCaTrusted ? nil : existingCert)
                                                               useTrueUid:!host.isNvidiaServerSoftware
                                                              preferHttps:isCaTrusted];
             ServerInfoResponse* httpsResp = [[ServerInfoResponse alloc] init];
@@ -279,18 +285,29 @@
             }
         }
         
+        TemporaryHost* committedHost = nil;
+        BOOL addedNew = NO;
+        if (![self commitDiscoveredHost:host
+                                address:hostAddress
+                      verifiedHttpsPort:verifiedHttpsPort
+                       verifiedServerId:verifiedServerId
+                            isCaTrusted:isCaTrusted
+                            initialCert:existingCert
+                   needsHttpsServerInfo:needsHttpsServerInfo
+                               fastFail:NO
+                       committedHostOut:&committedHost
+                            addedNewOut:&addedNew]) {
+            callback(nil, @"Failed to verify server over HTTPS.");
+            return;
+        }
+        
         DataManager* dataManager = [[DataManager alloc] init];
-        if (![self addHostToDiscovery:host]) {
-            if (existingHost != nil) {
-                if (needsHttpsServerInfo) {
-                    existingHost.pairState = host.pairState;
-                }
-                [dataManager updateExistingHost:existingHost];
-            }
-            callback(nil, @"Host information updated");
+        if (addedNew) {
+            [dataManager updateHost:committedHost];
+            callback(committedHost, nil);
         } else {
-            [dataManager updateHost:host];
-            callback(host, nil);
+            [dataManager updateExistingHost:committedHost];
+            callback(nil, @"Host information updated");
         }
     } else if (!prohibitedAddress) {
         callback(nil, @"Could not connect to host.\n\nIf you're hosting using GeForce Experience, make sure you've enabled the toggle on the SHIELD tab.\n\nIf you're hosting using Sunshine, ensure it is running properly. If you're using a non-default port, you will need to include that here.");
@@ -350,6 +367,194 @@
     Log(LOG_I, @"All discovery workers stopped");
 }
 
+- (BOOL) commitDiscoveredHost:(TemporaryHost*)host
+                      address:(NSString*)address
+            verifiedHttpsPort:(unsigned short)verifiedHttpsPort
+             verifiedServerId:(NSString*)verifiedServerId
+                  isCaTrusted:(BOOL)isCaTrusted
+                  initialCert:(NSData*)initialCert
+         needsHttpsServerInfo:(BOOL)needsHttpsServerInfo
+                     fastFail:(BOOL)fastFail
+             committedHostOut:(TemporaryHost**)committedHostOut
+                  addedNewOut:(BOOL*)addedNewOut {
+    NSData* currentInitialCert = initialCert;
+    BOOL currentNeedsHttps = needsHttpsServerInfo;
+    
+    while (true) {
+        NSData* certToVerify = nil;
+        @synchronized (_hostQueue) {
+            TemporaryHost* target = [self findHostByServerIdLocked:verifiedServerId];
+            if (target == nil && host.legacyUniqueId.length > 0) {
+                target = [self findMatchingLegacyHostLocked:host.legacyUniqueId
+                                                    address:address
+                                                  httpsPort:verifiedHttpsPort
+                                           verifiedServerId:verifiedServerId];
+            }
+            
+            if (target != nil) {
+                @synchronized (target) {
+                    if (!isCaTrusted && target.serverCert != nil &&
+                        (currentInitialCert == nil || ![target.serverCert isEqualToData:currentInitialCert])) {
+                        // Host acquired or updated a pinned cert after our initial check;
+                        // verify over HTTPS before merging so we don't overwrite pairState.
+                        certToVerify = target.serverCert;
+                    } else {
+                        if (host.address != nil) {
+                            target.address = host.address;
+                        }
+                        if (host.localAddress != nil) {
+                            target.localAddress = host.localAddress;
+                        }
+                        if (host.ipv6Address != nil) {
+                            target.ipv6Address = host.ipv6Address;
+                        }
+                        if (host.externalAddress != nil) {
+                            target.externalAddress = host.externalAddress;
+                        }
+                        if (host.httpsPort != 0) {
+                            target.httpsPort = host.httpsPort;
+                        }
+                        target.isNvidiaServerSoftware = host.isNvidiaServerSoftware;
+                        if (target.serverId.length == 0) {
+                            target.serverId = verifiedServerId;
+                            if (isCaTrusted) {
+                                target.serverCert = nil;
+                            }
+                            Log(LOG_I, @"Migrated host %@ to server ID %@", target.name, verifiedServerId);
+                        }
+                        if (currentNeedsHttps) {
+                            target.pairState = host.pairState;
+                        }
+                        target.activeAddress = host.activeAddress;
+                        target.state = host.state;
+                        if (committedHostOut != NULL) {
+                            *committedHostOut = target;
+                        }
+                        if (addedNewOut != NULL) {
+                            *addedNewOut = NO;
+                        }
+                        return YES;
+                    }
+                }
+            } else {
+                if (host.uuid.length == 0) {
+                    host.uuid = verifiedServerId;
+                }
+                [_hostQueue addObject:host];
+                if (shouldDiscover) {
+                    [_opQueue addOperation:[self createWorkerForHost:host]];
+                }
+                if (committedHostOut != NULL) {
+                    *committedHostOut = host;
+                }
+                if (addedNewOut != NULL) {
+                    *addedNewOut = YES;
+                }
+                return YES;
+            }
+        }
+        
+        if (certToVerify != nil) {
+            HttpManager* httpsMan = [[HttpManager alloc] initWithAddress:address
+                                                               httpsPort:verifiedHttpsPort
+                                                              serverCert:certToVerify
+                                                              useTrueUid:!host.isNvidiaServerSoftware
+                                                             preferHttps:NO];
+            ServerInfoResponse* httpsResp = [[ServerInfoResponse alloc] init];
+            [httpsMan executeRequestSynchronously:[HttpRequest requestForResponse:httpsResp
+                                                                   withUrlRequest:[httpsMan newServerInfoRequest:fastFail]
+                                                                    fallbackError:401
+                                                                  fallbackRequest:[httpsMan newHttpServerInfoRequest:fastFail]]];
+            if (![httpsResp isStatusOk]) {
+                Log(LOG_W, @"Failed concurrent HTTPS serverinfo verification for %@: %@", address, httpsResp.statusMessage);
+                return NO;
+            }
+            NSString* httpsLegacyUniqueId = [[httpsResp getStringTag:TAG_UNIQUE_ID] trim];
+            if (host.legacyUniqueId.length > 0 && ![httpsLegacyUniqueId isEqualToString:host.legacyUniqueId]) {
+                Log(LOG_W, @"Concurrent HTTPS serverinfo uniqueid mismatch for %@: %@ != %@", address, httpsLegacyUniqueId, host.legacyUniqueId);
+                return NO;
+            }
+            [httpsResp populateHost:host];
+            currentInitialCert = certToVerify;
+            currentNeedsHttps = YES;
+        }
+    }
+}
+
+- (BOOL) commitPolledHost:(TemporaryHost*)host
+                  address:(NSString*)address
+                 response:(id)response
+        verifiedHttpsPort:(unsigned short)verifiedHttpsPort
+         snapshotServerId:(NSString*)snapshotServerId
+       snapshotServerCert:(NSData*)snapshotServerCert
+         migratedServerId:(NSString*)migratedServerId {
+    ServerInfoResponse* serverInfoResp = (ServerInfoResponse*)response;
+    @synchronized (_hostQueue) {
+        if (![_hostQueue containsObject:host]) {
+            return NO;
+        }
+        
+        if (migratedServerId.length > 0) {
+            TemporaryHost* owner = [self findHostByServerIdLocked:migratedServerId];
+            if (owner != nil && owner != host) {
+                Log(LOG_W, @"Refusing to migrate %@ to server ID already owned by %@", host.name, owner.name);
+                return NO;
+            }
+            
+            @synchronized (host) {
+                if (host.serverId.length > 0 && ![host.serverId isEqualToString:migratedServerId]) {
+                    Log(LOG_W, @"Host %@ was already migrated to a different server ID %@ (expected %@)",
+                        host.name, host.serverId, migratedServerId);
+                    return NO;
+                }
+                
+                BOOL certChanged = !((host.serverCert == nil && snapshotServerCert == nil) ||
+                                     [host.serverCert isEqualToData:snapshotServerCert]);
+                if (host.serverId.length == 0 && certChanged &&
+                    ![CryptoManager legacyPairedDerCert:host.serverCert
+                                        matchesIdentity:migratedServerId
+                                             forAddress:address
+                                              httpsPort:verifiedHttpsPort]) {
+                    Log(LOG_W, @"Saved legacy certificate for %@ changed and no longer matches verified identity at %@",
+                        host.name, address);
+                    return NO;
+                }
+                
+                BOOL wasUnmigrated = (host.serverId.length == 0);
+                host.serverId = migratedServerId;
+                if ([TemporaryHost isCaTrustedServerId:migratedServerId]) {
+                    host.serverCert = nil;
+                }
+                if (wasUnmigrated) {
+                    Log(LOG_I, @"Migrated host %@ to server ID %@", host.name, migratedServerId);
+                }
+                host.activeAddress = address;
+                [serverInfoResp populateHost:host];
+                host.state = StateOnline;
+                return YES;
+            }
+        }
+        
+        @synchronized (host) {
+            if (host.serverId.length == 0 || ![host.serverId isEqualToString:snapshotServerId]) {
+                return NO;
+            }
+            
+            BOOL isCaTrusted = [TemporaryHost isCaTrustedServerId:snapshotServerId];
+            if (!isCaTrusted && snapshotServerCert == nil && host.serverCert != nil) {
+                // Host was paired concurrently during this unpaired HTTP poll;
+                // refuse to overwrite pairState with stale HTTP-only state.
+                return NO;
+            }
+            
+            host.activeAddress = address;
+            [serverInfoResp populateHost:host];
+            host.state = StateOnline;
+            return YES;
+        }
+    }
+}
+
 - (BOOL) addHostToDiscovery:(TemporaryHost *)host {
     if (host.uuid.length == 0 && host.serverId.length == 0) {
         return NO;
@@ -361,43 +566,45 @@
     @synchronized (_hostQueue) {
         TemporaryHost *existingHost = nil;
         if (host.serverId.length > 0) {
-            existingHost = [self findHostByServerId:host.serverId];
+            existingHost = [self findHostByServerIdLocked:host.serverId];
             if (existingHost == nil && host.legacyUniqueId.length > 0) {
-                existingHost = [self findMatchingLegacyHost:host.legacyUniqueId
-                                                    address:host.activeAddress
-                                                  httpsPort:host.httpsPort
-                                           verifiedServerId:host.serverId];
+                existingHost = [self findMatchingLegacyHostLocked:host.legacyUniqueId
+                                                          address:host.activeAddress
+                                                        httpsPort:host.httpsPort
+                                                 verifiedServerId:host.serverId];
             }
         } else {
-            existingHost = [self getHostInDiscovery:host.uuid];
+            existingHost = [self getHostInDiscoveryLocked:host.uuid];
         }
         
         if (existingHost != nil) {
-            // Update address of existing host
-            if (host.address != nil) {
-                existingHost.address = host.address;
-            }
-            if (host.localAddress != nil) {
-                existingHost.localAddress = host.localAddress;
-            }
-            if (host.ipv6Address != nil) {
-                existingHost.ipv6Address = host.ipv6Address;
-            }
-            if (host.externalAddress != nil) {
-                existingHost.externalAddress = host.externalAddress;
-            }
-            if (host.httpsPort != 0) {
-                existingHost.httpsPort = host.httpsPort;
-            }
-            if (existingHost.serverId.length == 0 && host.serverId.length > 0) {
-                existingHost.serverId = host.serverId;
-                if ([TemporaryHost isCaTrustedServerId:host.serverId]) {
-                    existingHost.serverCert = nil;
+            @synchronized (existingHost) {
+                // Update address of existing host
+                if (host.address != nil) {
+                    existingHost.address = host.address;
                 }
-                Log(LOG_I, @"Migrated host %@ to server ID %@", existingHost.name, host.serverId);
+                if (host.localAddress != nil) {
+                    existingHost.localAddress = host.localAddress;
+                }
+                if (host.ipv6Address != nil) {
+                    existingHost.ipv6Address = host.ipv6Address;
+                }
+                if (host.externalAddress != nil) {
+                    existingHost.externalAddress = host.externalAddress;
+                }
+                if (host.httpsPort != 0) {
+                    existingHost.httpsPort = host.httpsPort;
+                }
+                if (existingHost.serverId.length == 0 && host.serverId.length > 0) {
+                    existingHost.serverId = host.serverId;
+                    if ([TemporaryHost isCaTrustedServerId:host.serverId]) {
+                        existingHost.serverCert = nil;
+                    }
+                    Log(LOG_I, @"Migrated host %@ to server ID %@", existingHost.name, host.serverId);
+                }
+                existingHost.activeAddress = host.activeAddress;
+                existingHost.state = host.state;
             }
-            existingHost.activeAddress = host.activeAddress;
-            existingHost.state = host.state;
             return NO;
         }
         else {
@@ -464,7 +671,11 @@
     
     BOOL discovered = NO;
     BOOL needsHttpsServerInfo = NO;
-    TemporaryHost* existingHost = nil;
+    BOOL isCaTrusted = NO;
+    unsigned short verifiedHttpsPort = 0;
+    NSString* verifiedAddress = nil;
+    NSString* verifiedServerId = nil;
+    NSData* existingCert = nil;
     for (NSString* address in candidateAddresses) {
         HttpManager* hMan = [[HttpManager alloc] initWithAddress:address httpsPort:0 serverCert:nil];
         ServerInfoResponse* serverInfoResp = [[ServerInfoResponse alloc] init];
@@ -480,11 +691,11 @@
             : 47984;
         
         int idStatus = LI_SID_FAILED;
-        NSString* verifiedServerId = [CryptoManager fetchVerifiedServerIdentityForAddress:address
-                                                                                httpsPort:httpsPort
-                                                                                timeoutMs:IDENTITY_ADD_TIMEOUT_MS
-                                                                                   status:&idStatus];
-        if (verifiedServerId.length == 0) {
+        NSString* candidateServerId = [CryptoManager fetchVerifiedServerIdentityForAddress:address
+                                                                                 httpsPort:httpsPort
+                                                                                 timeoutMs:IDENTITY_ADD_TIMEOUT_MS
+                                                                                    status:&idStatus];
+        if (candidateServerId.length == 0) {
             Log(LOG_W, @"Failed to verify mDNS server identity for %@ HTTPS port %u (status=%d)",
                 address, httpsPort, idStatus);
             continue;
@@ -492,25 +703,31 @@
         
         host.activeAddress = address;
         host.state = StateOnline;
-        host.uuid = verifiedServerId;
-        host.serverId = verifiedServerId;
+        host.uuid = candidateServerId;
+        host.serverId = candidateServerId;
         [serverInfoResp populateHost:host];
         NSString* httpLegacyUniqueId = host.legacyUniqueId;
         
-        existingHost = [self findHostByServerId:verifiedServerId];
+        TemporaryHost* existingHost = [self findHostByServerId:candidateServerId];
         if (existingHost == nil) {
             existingHost = [self findMatchingLegacyHost:httpLegacyUniqueId
                                                 address:address
                                               httpsPort:httpsPort
-                                       verifiedServerId:verifiedServerId];
+                                       verifiedServerId:candidateServerId];
         }
         
-        BOOL isCaTrusted = [TemporaryHost isCaTrustedServerId:verifiedServerId];
-        needsHttpsServerInfo = isCaTrusted || (existingHost != nil && existingHost.serverCert != nil);
+        isCaTrusted = [TemporaryHost isCaTrustedServerId:candidateServerId];
+        existingCert = nil;
+        if (existingHost != nil && !isCaTrusted) {
+            @synchronized (existingHost) {
+                existingCert = existingHost.serverCert;
+            }
+        }
+        needsHttpsServerInfo = isCaTrusted || existingCert != nil;
         if (needsHttpsServerInfo) {
             HttpManager* httpsMan = [[HttpManager alloc] initWithAddress:address
                                                                httpsPort:httpsPort
-                                                              serverCert:(isCaTrusted ? nil : existingHost.serverCert)
+                                                              serverCert:(isCaTrusted ? nil : existingCert)
                                                               useTrueUid:!host.isNvidiaServerSoftware
                                                              preferHttps:isCaTrusted];
             ServerInfoResponse* httpsResp = [[ServerInfoResponse alloc] init];
@@ -541,6 +758,9 @@
             [httpsResp populateHost:host];
         }
         
+        verifiedHttpsPort = httpsPort;
+        verifiedAddress = address;
+        verifiedServerId = candidateServerId;
         discovered = YES;
         break;
     }
@@ -549,34 +769,84 @@
         return;
     }
     
+    TemporaryHost* committedHost = nil;
+    BOOL addedNew = NO;
+    if (![self commitDiscoveredHost:host
+                            address:verifiedAddress
+                  verifiedHttpsPort:verifiedHttpsPort
+                   verifiedServerId:verifiedServerId
+                        isCaTrusted:isCaTrusted
+                        initialCert:existingCert
+               needsHttpsServerInfo:needsHttpsServerInfo
+                           fastFail:YES
+                   committedHostOut:&committedHost
+                        addedNewOut:&addedNew]) {
+        return;
+    }
+    
     DataManager* dataManager = [[DataManager alloc] init];
-    if ([self addHostToDiscovery:host]) {
-        Log(LOG_I, @"Found new host through MDNS: %@:", host.name);
-        [dataManager updateHost:host];
+    if (addedNew) {
+        Log(LOG_I, @"Found new host through MDNS: %@:", committedHost.name);
+        [dataManager updateHost:committedHost];
+        NSArray* hostsSnapshot = nil;
         @synchronized (_hostQueue) {
-            [_callback updateAllHosts:_hostQueue];
+            hostsSnapshot = [NSArray arrayWithArray:_hostQueue];
         }
+        [_callback updateAllHosts:hostsSnapshot];
     } else {
-        if (existingHost != nil) {
-            if (needsHttpsServerInfo) {
-                existingHost.pairState = host.pairState;
-            }
-            [dataManager updateExistingHost:existingHost];
-        }
-        Log(LOG_D, @"Found existing host through MDNS: %@", host.name);
+        [dataManager updateExistingHost:committedHost];
+        Log(LOG_D, @"Found existing host through MDNS: %@", committedHost.name);
     }
 }
 
-- (TemporaryHost*) findHostByServerId:(NSString*)serverId {
+// Caller must hold @synchronized (_hostQueue)
+- (TemporaryHost*) findHostByServerIdLocked:(NSString*)serverId {
     if (serverId.length == 0) {
         return nil;
     }
     
-    @synchronized (_hostQueue) {
-        for (TemporaryHost* discoveredHost in _hostQueue) {
+    for (TemporaryHost* discoveredHost in _hostQueue) {
+        @synchronized (discoveredHost) {
             if (discoveredHost.serverId.length > 0 && [discoveredHost.serverId isEqualToString:serverId]) {
                 return discoveredHost;
             }
+        }
+    }
+    return nil;
+}
+
+- (TemporaryHost*) findHostByServerId:(NSString*)serverId {
+    @synchronized (_hostQueue) {
+        return [self findHostByServerIdLocked:serverId];
+    }
+}
+
+// Caller must hold @synchronized (_hostQueue)
+- (TemporaryHost*) findMatchingLegacyHostLocked:(NSString*)legacyUniqueId
+                                        address:(NSString*)address
+                                      httpsPort:(unsigned short)httpsPort
+                               verifiedServerId:(NSString*)verifiedServerId {
+    if (legacyUniqueId.length == 0 || verifiedServerId.length == 0) {
+        return nil;
+    }
+    
+    for (TemporaryHost* discoveredHost in _hostQueue) {
+        NSData* savedCert = nil;
+        BOOL isLegacyMatch = NO;
+        @synchronized (discoveredHost) {
+            if (discoveredHost.serverId.length == 0 &&
+                discoveredHost.uuid.length > 0 &&
+                [discoveredHost.uuid isEqualToString:legacyUniqueId]) {
+                savedCert = discoveredHost.serverCert;
+                isLegacyMatch = YES;
+            }
+        }
+        if (isLegacyMatch &&
+            [CryptoManager legacyPairedDerCert:savedCert
+                               matchesIdentity:verifiedServerId
+                                    forAddress:address
+                                     httpsPort:httpsPort]) {
+            return discoveredHost;
         }
     }
     return nil;
@@ -591,13 +861,17 @@
     }
     
     TemporaryHost* candidate = nil;
+    NSData* savedCert = nil;
     @synchronized (_hostQueue) {
         for (TemporaryHost* discoveredHost in _hostQueue) {
-            if (discoveredHost.serverId.length == 0 &&
-                discoveredHost.uuid.length > 0 &&
-                [discoveredHost.uuid isEqualToString:legacyUniqueId]) {
-                candidate = discoveredHost;
-                break;
+            @synchronized (discoveredHost) {
+                if (discoveredHost.serverId.length == 0 &&
+                    discoveredHost.uuid.length > 0 &&
+                    [discoveredHost.uuid isEqualToString:legacyUniqueId]) {
+                    candidate = discoveredHost;
+                    savedCert = discoveredHost.serverCert;
+                    break;
+                }
             }
         }
     }
@@ -605,7 +879,7 @@
         return nil;
     }
     
-    if (![CryptoManager legacyPairedDerCert:candidate.serverCert
+    if (![CryptoManager legacyPairedDerCert:savedCert
                             matchesIdentity:verifiedServerId
                                  forAddress:address
                                   httpsPort:httpsPort]) {
@@ -615,15 +889,24 @@
     return candidate;
 }
 
-- (TemporaryHost*) getHostInDiscovery:(NSString*)uuidString {
-    @synchronized (_hostQueue) {
-        for (TemporaryHost* discoveredHost in _hostQueue) {
-            if (discoveredHost.uuid.length > 0 && [discoveredHost.uuid isEqualToString:uuidString]) {
-                return discoveredHost;
-            }
+// Caller must hold @synchronized (_hostQueue)
+- (TemporaryHost*) getHostInDiscoveryLocked:(NSString*)uuidString {
+    if (uuidString.length == 0) {
+        return nil;
+    }
+    
+    for (TemporaryHost* discoveredHost in _hostQueue) {
+        if (discoveredHost.uuid.length > 0 && [discoveredHost.uuid isEqualToString:uuidString]) {
+            return discoveredHost;
         }
     }
     return nil;
+}
+
+- (TemporaryHost*) getHostInDiscovery:(NSString*)uuidString {
+    @synchronized (_hostQueue) {
+        return [self getHostInDiscoveryLocked:uuidString];
+    }
 }
 
 - (NSOperation*) createWorkerForHost:(TemporaryHost*)host {
