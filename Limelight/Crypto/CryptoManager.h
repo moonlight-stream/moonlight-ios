@@ -15,6 +15,17 @@
 + (NSData*) readKeyFromFile;
 + (SecIdentityRef) copyClientIdentity CF_RETURNS_RETAINED;
 + (NSData*) pemToDer:(NSData*)pemCertBytes;
++ (NSData*) derToPem:(NSData*)derCertBytes;
++ (BOOL) verifyCertChainPem:(NSString*)certChainPem forHostname:(NSString*)hostname;
++ (NSString*) fetchVerifiedServerIdentityForAddress:(NSString*)addressPortString
+                                          httpsPort:(unsigned short)httpsPort
+                                          timeoutMs:(uint32_t)timeoutMs
+                                             status:(int*)outStatus;
++ (NSString*) computeSelfSignedServerIdFromDerCert:(NSData*)derCertBytes;
++ (BOOL) legacyPairedDerCert:(NSData*)derCertBytes
+             matchesIdentity:(NSString*)verifiedServerId
+                  forAddress:(NSString*)addressPortString
+                   httpsPort:(unsigned short)httpsPort;
 + (SecCertificateRef) createSecCertificateFromPem:(NSData*)pemCertBytes CF_RETURNS_RETAINED;
 + (SecKeyRef) createSecKeyFromPem:(NSData*)pemKeyBytes CF_RETURNS_RETAINED;
 

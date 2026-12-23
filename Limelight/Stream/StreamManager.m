@@ -16,6 +16,7 @@
 #import "HttpResponse.h"
 #import "HttpRequest.h"
 #import "IdManager.h"
+#import "TemporaryHost.h"
 
 #include <Limelight.h>
 
@@ -40,8 +41,12 @@
 - (void)main {
     [CryptoManager generateKeyPairUsingSSL];
     
-    HttpManager* hMan = [[HttpManager alloc] initWithAddress:_config.host httpsPort:_config.httpsPort
-                                                     serverCert:_config.serverCert];
+    BOOL isCaTrusted = [TemporaryHost isCaTrustedServerId:_config.serverId];
+    HttpManager* hMan = [[HttpManager alloc] initWithAddress:_config.host
+                                                   httpsPort:_config.httpsPort
+                                                  serverCert:(isCaTrusted ? nil : _config.serverCert)
+                                                  useTrueUid:NO
+                                                 preferHttps:isCaTrusted];
     
     ServerInfoResponse* serverInfoResp = [[ServerInfoResponse alloc] init];
     [hMan executeRequestSynchronously:[HttpRequest requestForResponse:serverInfoResp withUrlRequest:[hMan newServerInfoRequest:false]

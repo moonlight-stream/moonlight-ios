@@ -19,7 +19,18 @@
              httpsPort:(unsigned short) httpsPort
             serverCert:(NSData*) serverCert
             useTrueUid:(BOOL) useTrueUid;
+- (id) initWithAddress:(NSString*) hostAddressPortString
+             httpsPort:(unsigned short) httpsPort
+            serverCert:(NSData*) serverCert
+            useTrueUid:(BOOL) useTrueUid
+           preferHttps:(BOOL) preferHttps;
 - (void) setUseTrueUid:(BOOL) useTrueUid;
+- (void) setServerCert:(NSData*) serverCert;
+- (void) setPreferHttps:(BOOL) preferHttps;
+- (void) setHttpsPort:(unsigned short) httpsPort;
+- (unsigned short) httpsPort;
+- (NSString*) hostAddress;
+- (NSString*) expectedServerId;
 - (NSString*) uniqueId;
 - (NSURLRequest*) newAppListRequest;
 - (NSURLRequest*) newServerInfoRequest:(bool)fastFail;

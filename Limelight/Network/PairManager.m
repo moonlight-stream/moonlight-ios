@@ -11,6 +11,7 @@
 #import "HttpResponse.h"
 #import "HttpRequest.h"
 #import "ServerInfoResponse.h"
+#import "TemporaryHost.h"
 
 #include "Limelight.h"
 
@@ -41,6 +42,21 @@
     [_httpManager executeRequestSynchronously:[HttpRequest requestForResponse:serverInfoResp withUrlRequest:[_httpManager newServerInfoRequest:false]
                                                fallbackError:401 fallbackRequest:[_httpManager newHttpServerInfoRequest]]];
     if ([serverInfoResp isStatusOk]) {
+        NSInteger parsedPort = 0;
+        unsigned short serverHttpsPort = ([serverInfoResp getIntTag:TAG_HTTPS_PORT value:&parsedPort] && parsedPort > 0)
+            ? (unsigned short)parsedPort
+            : 47984;
+        BOOL isCaTrusted = [TemporaryHost isCaTrustedServerId:[_httpManager expectedServerId]];
+        if ([_httpManager httpsPort] == 0) {
+            [_httpManager setHttpsPort:serverHttpsPort];
+        } else if (isCaTrusted && [_httpManager httpsPort] != serverHttpsPort) {
+            Log(LOG_W, @"Unexpected HttpsPort change for CA-trusted host during pairing (%u -> %u)",
+                [_httpManager httpsPort], serverHttpsPort);
+            [_callback pairFailed:@"Server HTTPS port changed unexpectedly"];
+            return;
+        } else if (!isCaTrusted && [_httpManager httpsPort] != serverHttpsPort) {
+            [_httpManager setHttpsPort:serverHttpsPort];
+        }
         if (![[serverInfoResp getStringTag:@"PairStatus"] isEqual:@"1"]) {
             NSString* appversion = [serverInfoResp getStringTag:@"appversion"];
             if (appversion == nil || [appversion length] == 0) {
@@ -106,6 +122,10 @@
 
     [_httpManager setUseTrueUid:(state != nil && ![state containsString:@"MJOLNIR"])];
 
+    NSString* expectedServerId = [_httpManager expectedServerId];
+    NSString* serverAddress = [_httpManager hostAddress];
+    BOOL isCaTrusted = [TemporaryHost isCaTrustedServerId:expectedServerId];
+
     PAIRING_CONFIG config = { 0 };
     config.pin = [PIN UTF8String];
     config.clientCertPem = [clientCertPem UTF8String];
@@ -113,6 +133,11 @@
     config.uniqueId = [[_httpManager uniqueId] UTF8String];
     config.clientDeviceName = [encodedDeviceName UTF8String];
     config.appVersion = [appVersion UTF8String];
+    if (expectedServerId.length > 0) {
+        config.expectedServerId = [expectedServerId UTF8String];
+        config.serverAddress = [serverAddress UTF8String];
+        config.httpsPort = [_httpManager httpsPort];
+    }
 
     PPAIRING_CONTEXT ctx = LiAllocatePairingContext(&config);
     if (ctx == NULL) {
@@ -121,7 +146,7 @@
     }
 
     NSData* prevBody = nil;
-    NSData* unverifiedServerCert = nil;
+    NSData* pinnedServerCert = nil;
     NSString* transportError = nil;
     int status = LI_PS_FAILED;
 
@@ -138,26 +163,30 @@
 
         prevBody = nil;
 
-        if (req->unverifiedCertPem != NULL) {
-            NSData* certPemData = [NSData dataWithBytes:req->unverifiedCertPem length:strlen(req->unverifiedCertPem)];
-            unverifiedServerCert = [CryptoManager pemToDer:certPemData];
-            if (unverifiedServerCert == nil) {
-                Log(LOG_E, @"Failed to parse plaincert");
-                if (transportError == nil) {
-                    transportError = @"Server certificate invalid";
+        if (req->useHttps) {
+            if (req->unverifiedCertPem != NULL) {
+                NSData* certPemData = [NSData dataWithBytes:req->unverifiedCertPem length:strlen(req->unverifiedCertPem)];
+                pinnedServerCert = [CryptoManager pemToDer:certPemData];
+                if (pinnedServerCert == nil) {
+                    Log(LOG_E, @"Failed to parse plaincert");
+                    if (transportError == nil) {
+                        transportError = @"Server certificate invalid";
+                    }
+                    LiFreeHttpRequestData(req);
+                    continue;
                 }
-                LiFreeHttpRequestData(req);
-                continue;
+            } else {
+                if (!isCaTrusted) {
+                    Log(LOG_E, @"Missing unverified server certificate for HTTPS pairing request");
+                    if (transportError == nil) {
+                        transportError = @"Server certificate missing";
+                    }
+                    LiFreeHttpRequestData(req);
+                    continue;
+                }
+                // CA-issued cert: pass nil so HttpManager enforces full OS CA and hostname validation.
+                pinnedServerCert = nil;
             }
-        }
-
-        if (req->useHttps && unverifiedServerCert == nil) {
-            Log(LOG_E, @"Missing unverified server certificate for HTTPS pairing request");
-            if (transportError == nil) {
-                transportError = @"Server certificate missing";
-            }
-            LiFreeHttpRequestData(req);
-            continue;
         }
 
         NSString* path = req->path != NULL ? [NSString stringWithUTF8String:req->path] : nil;
@@ -175,7 +204,7 @@
                                                           postBody:postBody
                                                        contentType:contentType
                                                          timeoutMs:timeoutMs
-                                                        pinnedCert:(useHttps ? unverifiedServerCert : nil)
+                                                        pinnedCert:(useHttps ? pinnedServerCert : nil)
                                                              error:&reqError];
         if (respData == nil) {
             if (transportError == nil && reqError != nil) {
@@ -191,11 +220,14 @@
 
     switch (status) {
         case LI_PS_OK:
-            if (unverifiedServerCert == nil) {
+            if (!isCaTrusted && pinnedServerCert == nil) {
                 [self finishPairing:bgId withError:@"Server certificate missing"];
             } else {
-                [self finishPairing:bgId withSuccess:unverifiedServerCert];
+                [self finishPairing:bgId withSuccess:pinnedServerCert];
             }
+            break;
+        case LI_PS_SERVER_ID_MISMATCH:
+            [self finishPairing:bgId withError:@"Server identity mismatch during pairing"];
             break;
         case LI_PS_INCORRECT_PIN:
             [self finishPairing:bgId withError:@"Incorrect PIN"];

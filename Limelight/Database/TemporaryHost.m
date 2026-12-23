@@ -10,7 +10,17 @@
 #import "TemporaryHost.h"
 #import "TemporaryApp.h"
 
+#include "Limelight.h"
+
 @implementation TemporaryHost
+
++ (BOOL) isCaTrustedServerId:(NSString*)serverId {
+    return serverId != nil && [serverId hasPrefix:@LI_SID_PREFIX_CA];
+}
+
+- (BOOL) isCaTrustedIdentity {
+    return [TemporaryHost isCaTrustedServerId:self.serverId];
+}
 
 - (id) init {
     self = [super init];
@@ -32,8 +42,9 @@
     self.mac = host.mac;
     self.name = host.name;
     self.uuid = host.uuid;
+    self.serverId = host.serverId;
     self.serverCodecModeSupport = host.serverCodecModeSupport;
-    self.serverCert = host.serverCert;
+    self.serverCert = [self isCaTrustedIdentity] ? nil : host.serverCert;
     self.isNvidiaServerSoftware = host.isNvidiaServerSoftware;
     
     // Older clients stored a non-URL-escaped IPv6 string. Try to detect that and fix it up.
@@ -42,7 +53,8 @@
     }
     
     // Ensure we don't use a stale cached pair state if we haven't pinned the cert yet
-    self.pairState = host.serverCert ? [host.pairState intValue] : PairStateUnpaired;
+    // (CA-trusted hosts intentionally have serverCert == nil).
+    self.pairState = (self.serverCert != nil || [self isCaTrustedIdentity]) ? [host.pairState intValue] : PairStateUnpaired;
     
     NSMutableSet *appList = [[NSMutableSet alloc] init];
 
@@ -75,7 +87,12 @@
     if (self.mac != nil) {
         parentHost.mac = self.mac;
     }
-    if (self.serverCert != nil) {
+    if (self.serverId.length > 0) {
+        parentHost.serverId = self.serverId;
+    }
+    if ([self isCaTrustedIdentity]) {
+        parentHost.serverCert = nil;
+    } else if (self.serverCert != nil) {
         parentHost.serverCert = self.serverCert;
     }
     parentHost.name = self.name;

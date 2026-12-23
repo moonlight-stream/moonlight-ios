@@ -106,8 +106,11 @@ static NSMutableSet* hostList;
 
 - (void)pairSuccessful:(NSData*)serverCert {
     dispatch_async(dispatch_get_main_queue(), ^{
-        // Store the cert from pairing with the host
-        self->_selectedHost.serverCert = serverCert;
+        // Store the cert from pairing with the host (CA-trusted hosts keep serverCert == nil)
+        self->_selectedHost.serverCert = [self->_selectedHost isCaTrustedIdentity] ? nil : serverCert;
+        self->_selectedHost.pairState = PairStatePaired;
+        DataManager* dataMan = [[DataManager alloc] init];
+        [dataMan updateHost:self->_selectedHost];
         
         [self->_pairAlert dismissViewControllerAnimated:YES completion:nil];
         self->_pairAlert = nil;
@@ -672,6 +675,7 @@ static NSMutableSet* hostList;
     _streamConfig.appID = app.id;
     _streamConfig.appName = app.name;
     _streamConfig.serverCert = app.host.serverCert;
+    _streamConfig.serverId = app.host.serverId;
     
     DataManager* dataMan = [[DataManager alloc] init];
     TemporarySettings* streamSettings = [dataMan getSettings];
@@ -1182,7 +1186,8 @@ static NSMutableSet* hostList;
         // Find the host it corresponds to
         TemporaryHost* matchingHost = nil;
         for (TemporaryHost* host in hostList) {
-            if ([host.uuid isEqualToString:delegate.pcUuidToLoad]) {
+            if ([host.uuid isEqualToString:delegate.pcUuidToLoad] ||
+                (host.serverId.length > 0 && [host.serverId isEqualToString:delegate.pcUuidToLoad])) {
                 matchingHost = host;
                 break;
             }
@@ -1287,8 +1292,18 @@ static NSMutableSet* hostList;
         
         // Initialize the non-persistent host state
         for (TemporaryHost* host in hostList) {
-            if (host.activeAddress == nil) {
-                host.activeAddress = host.localAddress;
+            if ([host isCaTrustedIdentity]) {
+                // Prefer the verified manual DNS hostname for CA-trusted hosts
+                if (host.activeAddress == nil) {
+                    host.activeAddress = host.address;
+                }
+                if (host.activeAddress == nil) {
+                    host.activeAddress = host.localAddress;
+                }
+            } else {
+                if (host.activeAddress == nil) {
+                    host.activeAddress = host.localAddress;
+                }
             }
             if (host.activeAddress == nil) {
                 host.activeAddress = host.externalAddress;
@@ -1310,7 +1325,7 @@ static NSMutableSet* hostList;
     dispatch_async(dispatch_get_main_queue(), ^{
         Log(LOG_D, @"New host list:");
         for (TemporaryHost* host in hostsCopy) {
-            Log(LOG_D, @"Host: \n{\n\t name:%@ \n\t address:%@ \n\t localAddress:%@ \n\t externalAddress:%@ \n\t ipv6Address:%@ \n\t uuid:%@ \n\t mac:%@ \n\t pairState:%d \n\t online:%d \n\t activeAddress:%@ \n}", host.name, host.address, host.localAddress, host.externalAddress, host.ipv6Address, host.uuid, host.mac, host.pairState, host.state, host.activeAddress);
+            Log(LOG_D, @"Host: \n{\n\t name:%@ \n\t address:%@ \n\t localAddress:%@ \n\t externalAddress:%@ \n\t ipv6Address:%@ \n\t uuid:%@ \n\t serverId:%@ \n\t mac:%@ \n\t pairState:%d \n\t online:%d \n\t activeAddress:%@ \n}", host.name, host.address, host.localAddress, host.externalAddress, host.ipv6Address, host.uuid, host.serverId, host.mac, host.pairState, host.state, host.activeAddress);
         }
         @synchronized(hostList) {
             [hostList removeAllObjects];
