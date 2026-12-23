@@ -44,6 +44,8 @@
 		A10000222F00000100000001 /* libexpat.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000202F00000100000001 /* libexpat.a */; };
 		A10000412F00000100000001 /* libcrypto.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000402F00000100000001 /* libcrypto.a */; };
 		A10000422F00000100000001 /* libcrypto.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000402F00000100000001 /* libcrypto.a */; };
+		A10000462F00000100000001 /* libssl.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000452F00000100000001 /* libssl.a */; };
+		A10000472F00000100000001 /* libssl.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000452F00000100000001 /* libssl.a */; };
 		DC1F5A07206436B20037755F /* ConnectionHelper.m in Sources */ = {isa = PBXBuildFile; fileRef = DC1F5A06206436B20037755F /* ConnectionHelper.m */; };
 		FB1A674D2131E65900507771 /* KeyboardSupport.m in Sources */ = {isa = PBXBuildFile; fileRef = FB1A674C2131E65900507771 /* KeyboardSupport.m */; };
 		FB1A67602132419700507771 /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = FB1A675E2132419700507771 /* Main.storyboard */; };
@@ -234,6 +236,7 @@
 		A10000242F00000100000001 /* expat_config.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = expat_config.h; sourceTree = "<group>"; };
 		A10000252F00000100000001 /* expat_external.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = expat_external.h; sourceTree = "<group>"; };
 		A10000402F00000100000001 /* libcrypto.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libcrypto.a; sourceTree = "<group>"; };
+		A10000452F00000100000001 /* libssl.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libssl.a; sourceTree = "<group>"; };
 		9897B6A0221260EF00966419 /* Controller.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Controller.m; sourceTree = "<group>"; };
 		9897B6A32212610800966419 /* Controller.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Controller.h; sourceTree = "<group>"; };
 		98AB2E7F1CAD46830089BB98 /* moonlight-common.xcodeproj */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.pb-project"; name = "moonlight-common.xcodeproj"; path = "moonlight-common/moonlight-common.xcodeproj"; sourceTree = "<group>"; };
@@ -362,6 +365,7 @@
 				9865DC3C2132922E0005B9B9 /* GameController.framework in Frameworks */,
 				98882A0D2AF60FA000C5A11C /* libavformat.a in Frameworks */,
 				98882A0E2AF60FA300C5A11C /* libavutil.a in Frameworks */,
+				A10000462F00000100000001 /* libssl.a in Frameworks */,
 				A10000412F00000100000001 /* libcrypto.a in Frameworks */,
 				A10000212F00000100000001 /* libexpat.a in Frameworks */,
 				FB1A67EA21324DF300507771 /* libxml2.tbd in Frameworks */,
@@ -385,6 +389,7 @@
 				FB290CF419B2C406004C83CF /* CoreGraphics.framework in Frameworks */,
 				FB290CF819B2C406004C83CF /* CoreData.framework in Frameworks */,
 				98181BED2791281100E43572 /* CoreMotion.framework in Frameworks */,
+				A10000472F00000100000001 /* libssl.a in Frameworks */,
 				A10000422F00000100000001 /* libcrypto.a in Frameworks */,
 				98882A072AF60F7200C5A11C /* libavformat.a in Frameworks */,
 				FB290CF619B2C406004C83CF /* UIKit.framework in Frameworks */,
@@ -628,6 +633,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000402F00000100000001 /* libcrypto.a */,
+				A10000452F00000100000001 /* libssl.a */,
 			);
 			path = lib;
 			sourceTree = "<group>";
