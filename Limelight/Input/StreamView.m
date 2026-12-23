@@ -65,6 +65,10 @@
     [keyInputField setAutocorrectionType:UITextAutocorrectionTypeNo];
     [keyInputField setAutocapitalizationType:UITextAutocapitalizationTypeNone];
     [keyInputField setSpellCheckingType:UITextSpellCheckingTypeNo];
+    [keyInputField setSmartDashesType:UITextSmartDashesTypeNo];
+    [keyInputField setSmartQuotesType:UITextSmartQuotesTypeNo];
+    [keyInputField setSmartInsertDeleteType:UITextSmartInsertDeleteTypeNo];
+    [keyInputField setInlinePredictionType:UITextInlinePredictionTypeNo];
     [self addSubview:keyInputField];
     
 #if TARGET_OS_TV
