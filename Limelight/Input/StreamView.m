@@ -495,7 +495,9 @@
         if ([GCMouse current] != nil &&
             ([UIDevice currentDevice].userInterfaceIdiom != UIUserInterfaceIdiomPhone ||
              [controllerSupport hasReceivedMouseButtonEvents])) {
-            // We'll handle this with GCMouse. Do nothing here.
+            // We'll handle this with GCMouse. Clear any prior UIKit button state
+            // so lastMouseButtonMask doesn't remain stale if GCMouse disconnects.
+            lastMouseButtonMask = 0;
             return YES;
         }
         
