@@ -216,6 +216,17 @@
                            userInfo:@{NSLocalizedDescriptionKey: @"Request cancelled"}];
 }
 
++ (NSURLSessionConfiguration*) createSessionConfiguration {
+    NSURLSessionConfiguration* sessionConfig = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    sessionConfig.HTTPShouldSetCookies = NO;
+    sessionConfig.HTTPCookieAcceptPolicy = NSHTTPCookieAcceptPolicyNever;
+    sessionConfig.HTTPCookieStorage = nil;
+    sessionConfig.URLCache = nil;
+    sessionConfig.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    sessionConfig.URLCredentialStorage = nil;
+    return sessionConfig;
+}
+
 - (NSData*) executeUrlRequest:(NSURLRequest*)urlRequest
                 sessionConfig:(NSURLSessionConfiguration*)sessionConfig
                  isRawRequest:(BOOL)isRawRequest
@@ -335,7 +346,7 @@
     NSData* renewedCert = nil;
     NSError* respError = nil;
     NSData* requestResp = [self executeUrlRequest:request.request
-                                    sessionConfig:[NSURLSessionConfiguration ephemeralSessionConfiguration]
+                                    sessionConfig:[HttpManager createSessionConfiguration]
                                      isRawRequest:NO
                                        pinnedCert:nil
                                       renewedCert:&renewedCert
@@ -427,7 +438,7 @@
         return nil;
     }
 
-    NSURLSessionConfiguration* sessionConfig = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    NSURLSessionConfiguration* sessionConfig = [HttpManager createSessionConfiguration];
     NSTimeInterval timeoutInterval = (timeoutMs == 0) ? sessionConfig.timeoutIntervalForResource : ((NSTimeInterval)timeoutMs / 1000.0);
     sessionConfig.timeoutIntervalForRequest = timeoutInterval;
     if (timeoutInterval > sessionConfig.timeoutIntervalForResource) {
@@ -643,7 +654,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
             return;
         }
         NSArray* certArray = [self getCertificate:identity];
-        NSURLCredential* newCredential = [NSURLCredential credentialWithIdentity:identity certificates:certArray persistence:NSURLCredentialPersistenceForSession];
+        NSURLCredential* newCredential = [NSURLCredential credentialWithIdentity:identity certificates:certArray persistence:NSURLCredentialPersistenceNone];
         CFRelease(identity);
         completionHandler(NSURLSessionAuthChallengeUseCredential, newCredential);
     }
