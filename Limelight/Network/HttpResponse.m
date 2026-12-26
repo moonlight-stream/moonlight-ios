@@ -40,7 +40,12 @@
 
 - (void) parseData {
     _elements = [[NSMutableDictionary alloc] init];
-    xmlDocPtr docPtr = xmlParseMemory([self.data bytes], (int)[self.data length]);
+    if (self.data.length == 0 || self.data.length > INT_MAX) {
+        Log(LOG_W, @"Invalid XML data length: %lu", (unsigned long)self.data.length);
+        return;
+    }
+    xmlDocPtr docPtr = xmlReadMemory([self.data bytes], (int)[self.data length], NULL, NULL,
+                                     XML_PARSE_NONET | XML_PARSE_NOERROR | XML_PARSE_NOWARNING);
     if (docPtr == NULL) {
         Log(LOG_W, @"An error occured trying to parse xml.");
         return;
