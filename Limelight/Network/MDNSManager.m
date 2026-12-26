@@ -38,33 +38,39 @@ static NSString* NV_SERVICE_TYPE = @"_nvstream._tcp";
 }
 
 - (void) searchForHosts {
-    if (scanActive) {
-        return;
-    }
-    
-    Log(LOG_I, @"Starting mDNS discovery");
-    scanActive = TRUE;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self->scanActive) {
+            return;
+        }
+        
+        Log(LOG_I, @"Starting mDNS discovery");
+        self->scanActive = TRUE;
 
-    if (!timerPending) {
-        timerPending = TRUE;
+        if (!self->timerPending) {
+            self->timerPending = TRUE;
 
-        // Just invoke the timer callback to save a little code
-        [self startSearchTimerCallback:nil];
-    }
+            // Just invoke the timer callback to save a little code
+            [self startSearchTimerCallback:nil];
+        }
+    });
 }
 
 - (void) stopSearching {
-    if (!scanActive) {
-        return;
-    }
-    
-    Log(LOG_I, @"Stopping mDNS discovery");
-    scanActive = FALSE;
-    [mDNSBrowser stop];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!self->scanActive) {
+            return;
+        }
+        
+        Log(LOG_I, @"Stopping mDNS discovery");
+        self->scanActive = FALSE;
+        [self->mDNSBrowser stop];
+    });
 }
 
 - (void) forgetHosts {
-    [services removeAllObjects];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self->services removeAllObjects];
+    });
 }
 
 + (NSString*)sockAddrToString:(NSData*)addrData {

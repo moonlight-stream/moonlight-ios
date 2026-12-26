@@ -325,15 +325,15 @@
 }
 
 - (void) startDiscovery {
-    if (shouldDiscover) {
-        return;
-    }
-    
-    Log(LOG_I, @"Starting discovery");
-    shouldDiscover = YES;
-    [_mdnsMan searchForHosts];
-    
     @synchronized (_hostQueue) {
+        if (shouldDiscover) {
+            return;
+        }
+        
+        Log(LOG_I, @"Starting discovery");
+        shouldDiscover = YES;
+        [_mdnsMan searchForHosts];
+        
         for (TemporaryHost* host in _hostQueue) {
             if (![_pausedHosts containsObject:host]) {
                 [_opQueue addOperation:[self createWorkerForHost:host]];
@@ -343,23 +343,27 @@
 }
 
 - (void) stopDiscovery {
-    if (!shouldDiscover) {
-        return;
+    @synchronized (_hostQueue) {
+        if (!shouldDiscover) {
+            return;
+        }
+        
+        Log(LOG_I, @"Stopping discovery");
+        shouldDiscover = NO;
+        [_mdnsMan stopSearching];
+        [_opQueue cancelAllOperations];
     }
-    
-    Log(LOG_I, @"Stopping discovery");
-    shouldDiscover = NO;
-    [_mdnsMan stopSearching];
-    [_opQueue cancelAllOperations];
 }
 
 - (void) stopDiscoveryBlocking {
     Log(LOG_I, @"Stopping discovery and waiting for workers to stop");
     
-    if (shouldDiscover) {
-        shouldDiscover = NO;
-        [_mdnsMan stopSearching];
-        [_opQueue cancelAllOperations];
+    @synchronized (_hostQueue) {
+        if (shouldDiscover) {
+            shouldDiscover = NO;
+            [_mdnsMan stopSearching];
+            [_opQueue cancelAllOperations];
+        }
     }
     
     // Ensure we always wait, just in case discovery
