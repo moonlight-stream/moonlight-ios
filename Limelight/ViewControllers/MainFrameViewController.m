@@ -47,6 +47,7 @@
     AppAssetManager* _appManager;
     StreamConfiguration* _streamConfig;
     UIAlertController* _pairAlert;
+    PairManager* _pairManager;
     LoadingFrameViewController* _loadingFrame;
     UIScrollView* hostScrollView;
     FrontViewPosition currentPosition;
@@ -61,21 +62,19 @@
 static NSMutableSet* hostList;
 
 - (void)startPairing:(NSString *)PIN {
-    // Needs to be synchronous to ensure the alert is shown before any potential
-    // failure callback could be invoked.
-    dispatch_sync(dispatch_get_main_queue(), ^{
-        self->_pairAlert = [UIAlertController alertControllerWithTitle:@"Pairing"
-                                                               message:[NSString stringWithFormat:@"Enter the following PIN on the host machine: %@\n\nIf your host PC is running Sunshine, navigate to the Sunshine web UI to enter the PIN.", PIN]
-                                                        preferredStyle:UIAlertControllerStyleAlert];
-        [self->_pairAlert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
-            self->_pairAlert = nil;
-            [self->_discMan startDiscovery];
-            [self hideLoadingFrame: ^{
-                [self showHostSelectionView];
-            }];
-        }]];
-        [[self activeViewController] presentViewController:self->_pairAlert animated:YES completion:nil];
-    });
+    _pairAlert = [UIAlertController alertControllerWithTitle:@"Pairing"
+                                                     message:[NSString stringWithFormat:@"Enter the following PIN on the host machine: %@\n\nIf your host PC is running Sunshine, navigate to the Sunshine web UI to enter the PIN.", PIN]
+                                              preferredStyle:UIAlertControllerStyleAlert];
+    [_pairAlert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
+        self->_pairAlert = nil;
+        [self->_pairManager cancel];
+        self->_pairManager = nil;
+        [self->_discMan startDiscovery];
+        [self hideLoadingFrame: ^{
+            [self showHostSelectionView];
+        }];
+    }]];
+    [[self activeViewController] presentViewController:_pairAlert animated:YES completion:nil];
 }
 
 - (void)displayPairingFailureDialog:(NSString *)message {
@@ -94,35 +93,48 @@ static NSMutableSet* hostList;
 }
 
 - (void)pairFailed:(NSString *)message {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (self->_pairAlert != nil) {
-            [self->_pairAlert dismissViewControllerAnimated:YES completion:^{
-                [self displayPairingFailureDialog:message];
-            }];
-            self->_pairAlert = nil;
-        }
-    });
+    _pairManager = nil;
+    if (_pairAlert != nil) {
+        [_pairAlert dismissViewControllerAnimated:YES completion:^{
+            [self displayPairingFailureDialog:message];
+        }];
+        _pairAlert = nil;
+    } else {
+        [self displayPairingFailureDialog:message];
+    }
 }
 
-- (void)pairSuccessful:(NSData*)serverCert {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        TemporaryHost* host = self->_selectedHost;
-        if (host != nil) {
-            @synchronized (host) {
-                // Store the cert from pairing with the host (CA-trusted hosts keep serverCert == nil)
-                host.serverCert = [host isCaTrustedIdentity] ? nil : serverCert;
-                host.pairState = PairStatePaired;
-            }
-            DataManager* dataMan = [[DataManager alloc] init];
-            [dataMan updateExistingHost:host];
+- (void)pairSuccessful:(NSData*)serverCert forHost:(TemporaryHost*)host {
+    _pairManager = nil;
+    
+    if (host != nil) {
+        @synchronized (host) {
+            // Store the cert from pairing with the host (CA-trusted hosts keep serverCert == nil)
+            host.serverCert = [host isCaTrustedIdentity] ? nil : serverCert;
+            host.pairState = PairStatePaired;
         }
-        
-        [self->_pairAlert dismissViewControllerAnimated:YES completion:nil];
-        self->_pairAlert = nil;
-        
-        [self->_discMan startDiscovery];
+        DataManager* dataMan = [[DataManager alloc] init];
+        [dataMan updateExistingHost:host];
+    }
+    
+    if (_pairAlert != nil) {
+        [_pairAlert dismissViewControllerAnimated:YES completion:nil];
+        _pairAlert = nil;
+    }
+    
+    [_discMan startDiscovery];
+    if (host != nil && _selectedHost == host) {
         [self alreadyPaired];
-    });
+    }
+}
+
+- (void)alreadyPairedForHost:(TemporaryHost*)host {
+    _pairManager = nil;
+    
+    [_discMan startDiscovery];
+    if (host != nil && _selectedHost == host) {
+        [self alreadyPaired];
+    }
 }
 
 - (void)disableUpButton {
@@ -191,6 +203,13 @@ static NSMutableSet* hostList;
 }
 
 - (void)alreadyPaired {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self alreadyPaired];
+        });
+        return;
+    }
+
     BOOL usingCachedAppList = false;
     
     // Capture the host here because it can change once we
@@ -473,7 +492,11 @@ static NSMutableSet* hostList;
                     Log(LOG_I, @"Trying to pair");
                     // Polling the server while pairing causes the server to screw up
                     [self->_discMan stopDiscoveryBlocking];
-                    PairManager* pMan = [[PairManager alloc] initWithManager:hMan clientCert:self->_clientCert callback:self];
+                    PairManager* pMan = [[PairManager alloc] initWithManager:hMan host:host clientCert:self->_clientCert callback:self];
+                    dispatch_sync(dispatch_get_main_queue(), ^{
+                        [self->_pairManager cancel];
+                        self->_pairManager = pMan;
+                    });
                     [self->_opQueue addOperation:pMan];
                 }
                 else {

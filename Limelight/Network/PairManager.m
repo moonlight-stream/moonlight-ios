@@ -17,30 +17,58 @@
 
 @implementation PairManager {
     HttpManager* _httpManager;
+    TemporaryHost* _host;
     NSData* _clientCert;
     id<PairCallback> _callback;
 }
 
-- (id) initWithManager:(HttpManager*)httpManager clientCert:(NSData*)clientCert callback:(id<PairCallback>)callback {
+- (id) initWithManager:(HttpManager*)httpManager host:(TemporaryHost*)host clientCert:(NSData*)clientCert callback:(id<PairCallback>)callback {
     self = [super init];
     _httpManager = httpManager;
+    _host = host;
     _clientCert = clientCert;
     _callback = callback;
     return self;
 }
 
-- (void) main {
-    // We have to call startPairing before calling any other _callback functions
-    NSString* PIN = [self generatePIN];
-    [_callback startPairing:PIN];
-    if (PIN == nil) {
-        [_callback pairFailed:@"Failed to generate PIN"];
+- (void) dispatchToCallback:(void (^)(id<PairCallback> callback))block {
+    if (self.isCancelled) {
         return;
     }
-    
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self.isCancelled) {
+            return;
+        }
+        id<PairCallback> callback;
+        @synchronized (self) {
+            callback = self->_callback;
+        }
+        if (callback != nil) {
+            block(callback);
+        }
+    });
+}
+
+- (void) cancel {
+    [super cancel];
+    @synchronized (self) {
+        _callback = nil;
+    }
+    [_httpManager cancel];
+}
+
+- (void) main {
+    if (self.isCancelled) {
+        return;
+    }
+
     ServerInfoResponse* serverInfoResp = [[ServerInfoResponse alloc] init];
     [_httpManager executeRequestSynchronously:[HttpRequest requestForResponse:serverInfoResp withUrlRequest:[_httpManager newServerInfoRequest:false]
                                                fallbackError:401 fallbackRequest:[_httpManager newHttpServerInfoRequest]]];
+    if (self.isCancelled) {
+        return;
+    }
+
     if ([serverInfoResp isStatusOk]) {
         NSInteger parsedPort = 0;
         unsigned short serverHttpsPort = ([serverInfoResp getIntTag:TAG_HTTPS_PORT value:&parsedPort] && parsedPort > 0)
@@ -52,7 +80,9 @@
         } else if (isCaTrusted && [_httpManager httpsPort] != serverHttpsPort) {
             Log(LOG_W, @"Unexpected HttpsPort change for CA-trusted host during pairing (%u -> %u)",
                 [_httpManager httpsPort], serverHttpsPort);
-            [_callback pairFailed:@"Server HTTPS port changed unexpectedly"];
+            [self dispatchToCallback:^(id<PairCallback> callback) {
+                [callback pairFailed:@"Server HTTPS port changed unexpectedly"];
+            }];
             return;
         } else if (!isCaTrusted && [_httpManager httpsPort] != serverHttpsPort) {
             [_httpManager setHttpsPort:serverHttpsPort];
@@ -60,16 +90,37 @@
         if (![[serverInfoResp getStringTag:@"PairStatus"] isEqual:@"1"]) {
             NSString* appversion = [serverInfoResp getStringTag:@"appversion"];
             if (appversion == nil || [appversion length] == 0) {
-                [_callback pairFailed:@"Missing XML element"];
+                [self dispatchToCallback:^(id<PairCallback> callback) {
+                    [callback pairFailed:@"Missing XML element"];
+                }];
+                return;
+            }
+            NSString* PIN = [self generatePIN];
+            if (PIN == nil) {
+                [self dispatchToCallback:^(id<PairCallback> callback) {
+                    [callback pairFailed:@"Failed to generate PIN"];
+                }];
+                return;
+            }
+            [self dispatchToCallback:^(id<PairCallback> callback) {
+                [callback startPairing:PIN];
+            }];
+            if (self.isCancelled) {
                 return;
             }
             [self initiatePairWithPin:PIN forAppVersion:appversion withState:[serverInfoResp getStringTag:@"state"]];
         } else {
-            [_callback alreadyPaired];
+            TemporaryHost* host = _host;
+            [self dispatchToCallback:^(id<PairCallback> callback) {
+                [callback alreadyPairedForHost:host];
+            }];
         }
     }
     else {
-        [_callback pairFailed:serverInfoResp.statusMessage];
+        NSString* statusMessage = serverInfoResp.statusMessage;
+        [self dispatchToCallback:^(id<PairCallback> callback) {
+            [callback pairFailed:statusMessage];
+        }];
     }
 }
 
@@ -78,7 +129,9 @@
         [[UIApplication sharedApplication] endBackgroundTask:bgId];
     }
     
-    [_callback pairFailed:errorMsg];
+    [self dispatchToCallback:^(id<PairCallback> callback) {
+        [callback pairFailed:errorMsg];
+    }];
 }
 
 - (void) finishPairing:(UIBackgroundTaskIdentifier)bgId withSuccess:(NSData*)derCertBytes {
@@ -86,7 +139,10 @@
         [[UIApplication sharedApplication] endBackgroundTask:bgId];
     }
     
-    [_callback pairSuccessful:derCertBytes];
+    TemporaryHost* host = _host;
+    [self dispatchToCallback:^(id<PairCallback> callback) {
+        [callback pairSuccessful:derCertBytes forHost:host];
+    }];
 }
 
 // All codepaths must call finishPairing exactly once before returning!
@@ -150,7 +206,7 @@
     NSString* transportError = nil;
     int status = LI_PS_FAILED;
 
-    while (true) {
+    while (!self.isCancelled) {
         PHTTP_REQUEST_DATA req = NULL;
         const uint8_t* prevBodyPtr = prevBody != nil && [prevBody length] > 0 ? (const uint8_t*)[prevBody bytes] : NULL;
         status = LiNextPairingStep(ctx, &req, prevBodyPtr, prevBody != nil ? (size_t)[prevBody length] : 0);
@@ -213,10 +269,21 @@
             continue;
         }
 
+        if (self.isCancelled) {
+            break;
+        }
+
         prevBody = respData;
     }
 
     LiFreePairingContext(ctx);
+
+    if (self.isCancelled) {
+        if (bgId != UIBackgroundTaskInvalid) {
+            [[UIApplication sharedApplication] endBackgroundTask:bgId];
+        }
+        return;
+    }
 
     switch (status) {
         case LI_PS_OK:

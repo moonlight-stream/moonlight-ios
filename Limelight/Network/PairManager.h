@@ -7,16 +7,17 @@
 //
 
 #import "HttpManager.h"
+#import "TemporaryHost.h"
 
 @protocol PairCallback <NSObject>
 
 - (void) startPairing:(NSString*)PIN;
-- (void) pairSuccessful:(NSData*)serverCert;
+- (void) pairSuccessful:(NSData*)serverCert forHost:(TemporaryHost*)host;
 - (void) pairFailed:(NSString*)message;
-- (void) alreadyPaired;
+- (void) alreadyPairedForHost:(TemporaryHost*)host;
 
 @end
 
 @interface PairManager : NSOperation
-- (id) initWithManager:(HttpManager*)httpManager clientCert:(NSData*)clientCert callback:(id<PairCallback>)callback;
+- (id) initWithManager:(HttpManager*)httpManager host:(TemporaryHost*)host clientCert:(NSData*)clientCert callback:(id<PairCallback>)callback;
 @end
