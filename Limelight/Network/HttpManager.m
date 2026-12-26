@@ -660,7 +660,8 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
     }
     else
     {
-        completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, NULL);
+        Log(LOG_W, @"Rejecting unexpected authentication challenge: %@", challenge.protectionSpace.authenticationMethod);
+        completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge, NULL);
     }
 }
 
