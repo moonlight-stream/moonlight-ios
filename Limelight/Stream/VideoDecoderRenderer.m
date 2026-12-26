@@ -207,7 +207,7 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
     }
 }
 
-- (NSData*)getAv1CodecConfigurationBox:(NSData*)frameData  {
+- (NSData*)getAv1CodecConfigurationBox:(const CodedBitstreamFragment*)cbsFrag {
     AVIOContext* ioctx = NULL;
     int err;
     
@@ -217,8 +217,11 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
         return nil;
     }
 
-    // Submit the IDR frame to write the av1C blob
-    err = ff_isom_write_av1c(ioctx, (uint8_t*)frameData.bytes, (int)frameData.length, 1);
+    // Submit the IDR frame to write the av1C blob.
+    //
+    // NB: ff_isom_write_av1c() requires AV_INPUT_BUFFER_PADDING_SIZE zeroed trailing bytes,
+    // which ff_cbs_read_packet() allocates for cbsFrag->data when pkt->buf is NULL.
+    err = ff_isom_write_av1c(ioctx, cbsFrag->data, (int)cbsFrag->data_size, 1);
     if (err < 0) {
         Log(LOG_E, @"ff_isom_write_av1c() failed: %d", err);
         // Fall-through to close and free buffer
@@ -405,7 +408,7 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
         SET_EXTENSION(kCMFormatDescriptionExtension_MasteringDisplayColorVolume, mdcv);
     }
     
-    NSData* av1cData = [self getAv1CodecConfigurationBox:frameData];
+    NSData* av1cData = [self getAv1CodecConfigurationBox:&cbsFrag];
     if (av1cData == nil) {
         ff_cbs_fragment_free(&cbsFrag);
         ff_cbs_close(&cbsCtx);
