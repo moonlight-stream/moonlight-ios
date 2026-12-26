@@ -24,7 +24,7 @@
     host.currentGame = [[self getStringTag:TAG_CURRENT_GAME] trim];
     
     NSInteger httpsPort;
-    if ([self getIntTag:TAG_HTTPS_PORT value:&httpsPort]) {
+    if ([self getIntTag:TAG_HTTPS_PORT value:&httpsPort] && httpsPort > 0 && httpsPort <= 65535) {
         host.httpsPort = (unsigned short)httpsPort;
     }
     else {
@@ -34,7 +34,7 @@
     
     // We might get an IPv4 loopback address if we're using GS IPv6 Forwarder
     NSString *lanAddr = [[self getStringTag:TAG_LOCAL_IP] trim];
-    if (![lanAddr hasPrefix:@"127."]) {
+    if ([Utils isValidIpAddress:lanAddr] && ![lanAddr hasPrefix:@"127."]) {
         unsigned short localPort;
         
         // If we reached this host through this port, store our port there
@@ -52,10 +52,13 @@
         
         host.localAddress = [Utils addressAndPortToAddressPortString:lanAddr port:localPort];
     }
+    else if (lanAddr.length > 0 && ![lanAddr hasPrefix:@"127."]) {
+        Log(LOG_W, @"Ignoring invalid LocalIP from serverinfo: %@", lanAddr);
+    }
     
     // This is a Sunshine extension for WAN port remapping
     NSInteger externalHttpPort;
-    if (![self getIntTag:TAG_EXTERNAL_PORT value:&externalHttpPort]) {
+    if (![self getIntTag:TAG_EXTERNAL_PORT value:&externalHttpPort] || externalHttpPort <= 0 || externalHttpPort > 65535) {
         // Use our active port if it's not specified
         if (host.activeAddress) {
             externalHttpPort = [Utils addressPortStringToPort:host.activeAddress];
@@ -69,12 +72,17 @@
     // Modern GFE versions don't actually give us a WAN address anymore
     // so we leave the one that we populated from mDNS discovery via STUN.
     NSString *wanAddr = [[self getStringTag:TAG_EXTERNAL_IP] trim];
-    if (wanAddr) {
+    if ([Utils isValidIpAddress:wanAddr]) {
         host.externalAddress = [Utils addressAndPortToAddressPortString:wanAddr port:externalHttpPort];
     }
-    else if (host.externalAddress) {
-        // If we have an external address (via STUN) already, we still need to populate the port
-        host.externalAddress = [Utils addressAndPortToAddressPortString:[Utils addressPortStringToAddress:host.externalAddress] port:externalHttpPort];
+    else {
+        if (wanAddr.length > 0) {
+            Log(LOG_W, @"Ignoring invalid ExternalIP from serverinfo: %@", wanAddr);
+        }
+        if (host.externalAddress) {
+            // If we have an external address (via STUN) already, we still need to populate the port
+            host.externalAddress = [Utils addressAndPortToAddressPortString:[Utils addressPortStringToAddress:host.externalAddress] port:externalHttpPort];
+        }
     }
     
     NSString *state = [[self getStringTag:TAG_STATE] trim];

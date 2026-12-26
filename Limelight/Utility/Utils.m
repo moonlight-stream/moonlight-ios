@@ -97,6 +97,16 @@ static int hexNibbleValue(char c) {
 #endif
 }
 
++ (BOOL) isValidIpAddress:(NSString*)address {
+    const char* cStr = [address UTF8String];
+    if (cStr == NULL) {
+        return NO;
+    }
+    struct in_addr addr4;
+    struct in6_addr addr6;
+    return inet_pton(AF_INET, cStr, &addr4) == 1 || inet_pton(AF_INET6, cStr, &addr6) == 1;
+}
+
 + (BOOL) parseAddressPortString:(NSString*)addressPort address:(NSRange*)address port:(NSRange*)port {
     if (![addressPort containsString:@":"]) {
         // If there's no port or IPv6 separator, the whole thing is an address
