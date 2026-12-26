@@ -101,6 +101,12 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
         return;
     }
     
+    // Clamp host-requested motion report rates to prevent main-runloop starvation
+    if (reportRateHz > 1000) {
+        Log(LOG_W, @"Clamping motion report rate from %u Hz to 1000 Hz", reportRateHz);
+        reportRateHz = 1000;
+    }
+    
     switch (motionType) {
         case LI_MOTION_TYPE_ACCEL:
             [controller.accelTimer invalidate];
