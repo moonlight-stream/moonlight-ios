@@ -22,21 +22,40 @@
     return randomData;
 }
 
+static int hexNibbleValue(char c) {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
 + (NSData*) hexToBytes:(NSString*) hex {
-    unsigned long len = [hex length];
-    NSMutableData* data = [NSMutableData dataWithCapacity:len / 2];
-    char byteChars[3] = {'\0','\0','\0'};
-    unsigned long wholeByte;
-    
     const char *chars = [hex UTF8String];
-    int i = 0;
-    while (i < len) {
-        byteChars[0] = chars[i++];
-        byteChars[1] = chars[i++];
-        wholeByte = strtoul(byteChars, NULL, 16);
+    if (chars == NULL) {
+        return nil;
+    }
+    size_t byteLen = strlen(chars);
+    if ((byteLen % 2) != 0) {
+        return nil;
+    }
+
+    NSMutableData* data = [NSMutableData dataWithCapacity:byteLen / 2];
+    for (size_t i = 0; i < byteLen; i += 2) {
+        int hi = hexNibbleValue(chars[i]);
+        int lo = hexNibbleValue(chars[i + 1]);
+        if (hi < 0 || lo < 0) {
+            return nil;
+        }
+        uint8_t wholeByte = (uint8_t)((hi << 4) | lo);
         [data appendBytes:&wholeByte length:1];
     }
-    
+
     return data;
 }
 
