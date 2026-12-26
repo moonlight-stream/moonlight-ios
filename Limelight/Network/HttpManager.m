@@ -358,10 +358,15 @@
     }
 
     Log(LOG_D, @"Making Request: %@", request);
+    NSURLSessionConfiguration* sessionConfig = [HttpManager createSessionConfiguration];
+    NSTimeInterval timeoutInterval = request.request.timeoutInterval > 0 ? request.request.timeoutInterval : LONG_TIMEOUT_SEC;
+    sessionConfig.timeoutIntervalForRequest = timeoutInterval;
+    sessionConfig.timeoutIntervalForResource = timeoutInterval;
+
     NSData* renewedCert = nil;
     NSError* respError = nil;
     NSData* requestResp = [self executeUrlRequest:request.request
-                                    sessionConfig:[HttpManager createSessionConfiguration]
+                                    sessionConfig:sessionConfig
                                      isRawRequest:NO
                                        pinnedCert:nil
                                       renewedCert:&renewedCert
@@ -456,7 +461,7 @@
     NSURLSessionConfiguration* sessionConfig = [HttpManager createSessionConfiguration];
     NSTimeInterval timeoutInterval = (timeoutMs == 0) ? sessionConfig.timeoutIntervalForResource : ((NSTimeInterval)timeoutMs / 1000.0);
     sessionConfig.timeoutIntervalForRequest = timeoutInterval;
-    if (timeoutInterval > sessionConfig.timeoutIntervalForResource) {
+    if (timeoutMs > 0) {
         sessionConfig.timeoutIntervalForResource = timeoutInterval;
     }
 
