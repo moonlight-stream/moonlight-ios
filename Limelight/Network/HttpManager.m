@@ -25,7 +25,7 @@
 @implementation HttpManager {
     NSString* _hostAddress;
     NSString* _urlSafeHostName;
-    NSString* _baseHTTPURL;
+    unsigned short _httpPort;
     NSString* _uniqueId;
     NSData* _serverCert;
     NSData* _renewedServerCert;
@@ -36,7 +36,6 @@
     BOOL _requestCertMismatch;
     
     TemporaryHost *_host; // May be nil
-    NSString* _baseHTTPSURL;
     NSURLSession* _activeSession;
     BOOL _cancelled;
 }
@@ -66,11 +65,6 @@
 
 - (void) setHttpsPort:(unsigned short) httpsPort {
     _httpsPort = httpsPort;
-    if (httpsPort != 0) {
-        _baseHTTPSURL = [NSString stringWithFormat:@"https://%@:%u", _urlSafeHostName, httpsPort];
-    } else {
-        _baseHTTPSURL = nil;
-    }
 }
 
 - (unsigned short) httpsPort {
@@ -142,7 +136,7 @@
     _httpsPort = httpsPort;
     
     NSString* address = [Utils addressPortStringToAddress:hostAddressPortString];
-    unsigned short port = [Utils addressPortStringToPort:hostAddressPortString];
+    _httpPort = [Utils addressPortStringToPort:hostAddressPortString];
     _hostAddress = address;
     
     // If this is an IPv6 literal, we must properly enclose it in brackets
@@ -152,24 +146,32 @@
         _urlSafeHostName = address;
     }
     
-    _baseHTTPURL = [NSString stringWithFormat:@"http://%@:%u", _urlSafeHostName, port];
-    
-    if (httpsPort) {
-        _baseHTTPSURL = [NSString stringWithFormat:@"https://%@:%u", _urlSafeHostName, httpsPort];
-    }
-    
     return self;
 }
 
+- (NSURLComponents*) baseComponentsUsingHttps:(BOOL)useHttps {
+    if (_urlSafeHostName.length == 0) {
+        return nil;
+    }
+    unsigned short port = useHttps ? _httpsPort : _httpPort;
+    if (port == 0) {
+        return nil;
+    }
+
+    NSURLComponents* components = [[NSURLComponents alloc] init];
+    components.scheme = useHttps ? @"https" : @"http";
+    components.host = _urlSafeHostName;
+    components.port = @(port);
+    return components;
+}
+
 - (BOOL) ensureHttpsUrlPopulated:(bool)fastFail {
-    if (!_baseHTTPSURL) {
-        // Use the caller's provided port if one was specified
-        if (_httpsPort != 0) {
-            _baseHTTPSURL = [NSString stringWithFormat:@"https://%@:%u", _urlSafeHostName, _httpsPort];
-        }
-        else if (_host && _host.httpsPort != 0) {
+    if (_urlSafeHostName.length == 0) {
+        return NO;
+    }
+    if (_httpsPort == 0) {
+        if (_host && _host.httpsPort != 0) {
             _httpsPort = _host.httpsPort;
-            _baseHTTPSURL = [NSString stringWithFormat:@"https://%@:%u", _urlSafeHostName, _httpsPort];
         }
         else {
             // Query the host to retrieve the HTTPS port
@@ -187,12 +189,10 @@
             if (_host) {
                 _host.httpsPort = dummyHost.httpsPort;
             }
-            
-            _baseHTTPSURL = [NSString stringWithFormat:@"https://%@:%u", _urlSafeHostName, _httpsPort];
         }
     }
     
-    return YES;
+    return _httpsPort != 0;
 }
 
 - (void) cancel {
@@ -439,16 +439,20 @@
         }
     }
 
-    NSString* baseUrl = useHttps ? _baseHTTPSURL : _baseHTTPURL;
-    NSString* requestPath = path != nil ? path : @"";
-    NSString* urlString;
-    if (query != nil && [query length] > 0) {
-        urlString = [NSString stringWithFormat:@"%@%@?%@", baseUrl, requestPath, query];
-    } else {
-        urlString = [NSString stringWithFormat:@"%@%@", baseUrl, requestPath];
+    NSURLComponents* components = [self baseComponentsUsingHttps:useHttps];
+    if (components != nil) {
+        components.path = path != nil ? path : @"";
+        if (query != nil && [query length] > 0) {
+            @try {
+                components.percentEncodedQuery = query;
+            } @catch (NSException* exception) {
+                Log(LOG_W, @"Invalid raw request query: %@", exception.reason);
+                components = nil;
+            }
+        }
     }
 
-    NSURL* url = [NSURL URLWithString:urlString];
+    NSURL* url = components.URL;
     if (url == nil) {
         if (error != NULL) {
             *error = [NSError errorWithDomain:NSURLErrorDomain
@@ -486,8 +490,11 @@
                              error:error];
 }
 
-- (NSURLRequest*) createRequestFromString:(NSString*) urlString timeout:(int)timeout {
-    NSURL* url = [[NSURL alloc] initWithString:urlString];
+- (NSURLRequest*) createRequestWithComponents:(NSURLComponents*)components timeout:(int)timeout {
+    NSURL* url = components.URL;
+    if (url == nil) {
+        return nil;
+    }
     NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:url];
     [request setTimeoutInterval:timeout];
     return request;
@@ -498,8 +505,12 @@
         return nil;
     }
     
-    NSString* urlString = [NSString stringWithFormat:@"%@/applist?uniqueid=%@", _baseHTTPSURL, _uniqueId];
-    return [self createRequestFromString:urlString timeout:NORMAL_TIMEOUT_SEC];
+    NSURLComponents* components = [self baseComponentsUsingHttps:YES];
+    components.path = @"/applist";
+    components.queryItems = @[
+        [NSURLQueryItem queryItemWithName:@"uniqueid" value:_uniqueId],
+    ];
+    return [self createRequestWithComponents:components timeout:NORMAL_TIMEOUT_SEC];
 }
 
 - (NSURLRequest *)newServerInfoRequest:(bool)fastFail {
@@ -512,13 +523,18 @@
         return nil;
     }
     
-    NSString* urlString = [NSString stringWithFormat:@"%@/serverinfo?uniqueid=%@", _baseHTTPSURL, _uniqueId];
-    return [self createRequestFromString:urlString timeout:(fastFail ? SHORT_TIMEOUT_SEC : NORMAL_TIMEOUT_SEC)];
+    NSURLComponents* components = [self baseComponentsUsingHttps:YES];
+    components.path = @"/serverinfo";
+    components.queryItems = @[
+        [NSURLQueryItem queryItemWithName:@"uniqueid" value:_uniqueId],
+    ];
+    return [self createRequestWithComponents:components timeout:(fastFail ? SHORT_TIMEOUT_SEC : NORMAL_TIMEOUT_SEC)];
 }
 
 - (NSURLRequest *)newHttpServerInfoRequest:(bool)fastFail {
-    NSString* urlString = [NSString stringWithFormat:@"%@/serverinfo", _baseHTTPURL];
-    return [self createRequestFromString:urlString timeout:(fastFail ? SHORT_TIMEOUT_SEC : NORMAL_TIMEOUT_SEC)];
+    NSURLComponents* components = [self baseComponentsUsingHttps:NO];
+    components.path = @"/serverinfo";
+    return [self createRequestWithComponents:components timeout:(fastFail ? SHORT_TIMEOUT_SEC : NORMAL_TIMEOUT_SEC)];
 }
 
 - (NSURLRequest *)newHttpServerInfoRequest {
@@ -526,7 +542,7 @@
 }
 
 - (NSURLRequest*) newLaunchOrResumeRequest:(NSString*)verb config:(StreamConfiguration*)config {
-    if (![self ensureHttpsUrlPopulated:NO]) {
+    if (![self ensureHttpsUrlPopulated:NO] || verb.length == 0 || config.appID == nil) {
         return nil;
     }
     
@@ -538,26 +554,48 @@
     int fps = (config.frameRate > 60 && ![config.appVersion containsString:@".-"]) ? 0 : config.frameRate;
     
     NSString* riKeyHex = [Utils bytesToHex:config.riKey];
-    NSString* urlString = [NSString stringWithFormat:@"%@/%@?uniqueid=%@&appid=%@&mode=%dx%dx%d&additionalStates=1&sops=%d&rikey=%@&rikeyid=%d%@&localAudioPlayMode=%d&surroundAudioInfo=%d&remoteControllersBitmap=%d&gcmap=%d&gcpersist=%d%s",
-                           _baseHTTPSURL, verb, _uniqueId,
-                           config.appID,
-                           config.width, config.height, fps,
-                           config.optimizeGameSettings ? 1 : 0,
-                           riKeyHex, config.riKeyId,
-                           (config.supportedVideoFormats & VIDEO_FORMAT_MASK_10BIT) ? @"&hdrMode=1&clientHdrCapVersion=0&clientHdrCapSupportedFlagsInUint32=0&clientHdrCapMetaDataId=NV_STATIC_METADATA_TYPE_1&clientHdrCapDisplayData=0x0x0x0x0x0x0x0x0x0x0": @"",
-                           config.playAudioOnPC ? 1 : 0,
-                           SURROUNDAUDIOINFO_FROM_AUDIO_CONFIGURATION(config.audioConfiguration),
-                           config.gamepadMask, config.gamepadMask,
-                           !config.multiController ? 1 : 0,
-                           LiGetLaunchUrlQueryParameters()];
-    NSString* sanitizedUrlString = urlString;
-    if (riKeyHex.length > 0) {
-        sanitizedUrlString = [sanitizedUrlString stringByReplacingOccurrencesOfString:[NSString stringWithFormat:@"rikey=%@", riKeyHex]
-                                                                           withString:@"rikey=<redacted>"];
+    NSMutableArray<NSURLQueryItem*>* queryItems = [NSMutableArray arrayWithArray:@[
+        [NSURLQueryItem queryItemWithName:@"uniqueid" value:_uniqueId],
+        [NSURLQueryItem queryItemWithName:@"appid" value:config.appID],
+        [NSURLQueryItem queryItemWithName:@"mode" value:[NSString stringWithFormat:@"%dx%dx%d", config.width, config.height, fps]],
+        [NSURLQueryItem queryItemWithName:@"additionalStates" value:@"1"],
+        [NSURLQueryItem queryItemWithName:@"sops" value:(config.optimizeGameSettings ? @"1" : @"0")],
+        [NSURLQueryItem queryItemWithName:@"rikey" value:riKeyHex],
+        [NSURLQueryItem queryItemWithName:@"rikeyid" value:[NSString stringWithFormat:@"%d", config.riKeyId]],
+    ]];
+    if (config.supportedVideoFormats & VIDEO_FORMAT_MASK_10BIT) {
+        [queryItems addObjectsFromArray:@[
+            [NSURLQueryItem queryItemWithName:@"hdrMode" value:@"1"],
+            [NSURLQueryItem queryItemWithName:@"clientHdrCapVersion" value:@"0"],
+            [NSURLQueryItem queryItemWithName:@"clientHdrCapSupportedFlagsInUint32" value:@"0"],
+            [NSURLQueryItem queryItemWithName:@"clientHdrCapMetaDataId" value:@"NV_STATIC_METADATA_TYPE_1"],
+            [NSURLQueryItem queryItemWithName:@"clientHdrCapDisplayData" value:@"0x0x0x0x0x0x0x0x0x0x0"],
+        ]];
     }
-    Log(LOG_I, @"Requesting: %@", sanitizedUrlString);
+    [queryItems addObjectsFromArray:@[
+        [NSURLQueryItem queryItemWithName:@"localAudioPlayMode" value:(config.playAudioOnPC ? @"1" : @"0")],
+        [NSURLQueryItem queryItemWithName:@"surroundAudioInfo" value:[NSString stringWithFormat:@"%d", SURROUNDAUDIOINFO_FROM_AUDIO_CONFIGURATION(config.audioConfiguration)]],
+        [NSURLQueryItem queryItemWithName:@"remoteControllersBitmap" value:[NSString stringWithFormat:@"%d", config.gamepadMask]],
+        [NSURLQueryItem queryItemWithName:@"gcmap" value:[NSString stringWithFormat:@"%d", config.gamepadMask]],
+        [NSURLQueryItem queryItemWithName:@"gcpersist" value:(!config.multiController ? @"1" : @"0")],
+    ]];
+
+    NSURLComponents* components = [self baseComponentsUsingHttps:YES];
+    components.path = [NSString stringWithFormat:@"/%@", verb];
+    components.queryItems = queryItems;
+    components.percentEncodedQuery = [components.percentEncodedQuery stringByAppendingFormat:@"%s", LiGetLaunchUrlQueryParameters()];
+
+    NSURLRequest* request = [self createRequestWithComponents:components timeout:LONG_TIMEOUT_SEC];
+    if (request != nil) {
+        NSString* sanitizedUrlString = request.URL.absoluteString;
+        if (riKeyHex.length > 0) {
+            sanitizedUrlString = [sanitizedUrlString stringByReplacingOccurrencesOfString:[NSString stringWithFormat:@"rikey=%@", riKeyHex]
+                                                                               withString:@"rikey=<redacted>"];
+        }
+        Log(LOG_I, @"Requesting: %@", sanitizedUrlString);
+    }
     // This blocks while the app is launching
-    return [self createRequestFromString:urlString timeout:LONG_TIMEOUT_SEC];
+    return request;
 }
 
 - (NSURLRequest*) newQuitAppRequest {
@@ -565,17 +603,28 @@
         return nil;
     }
     
-    NSString* urlString = [NSString stringWithFormat:@"%@/cancel?uniqueid=%@", _baseHTTPSURL, _uniqueId];
-    return [self createRequestFromString:urlString timeout:LONG_TIMEOUT_SEC];
+    NSURLComponents* components = [self baseComponentsUsingHttps:YES];
+    components.path = @"/cancel";
+    components.queryItems = @[
+        [NSURLQueryItem queryItemWithName:@"uniqueid" value:_uniqueId],
+    ];
+    return [self createRequestWithComponents:components timeout:LONG_TIMEOUT_SEC];
 }
 
 - (NSURLRequest*) newAppAssetRequestWithAppId:(NSString *)appId {
-    if (![self ensureHttpsUrlPopulated:NO]) {
+    if (![self ensureHttpsUrlPopulated:NO] || appId == nil) {
         return nil;
     }
     
-    NSString* urlString = [NSString stringWithFormat:@"%@/appasset?uniqueid=%@&appid=%@&AssetType=2&AssetIdx=0", _baseHTTPSURL, _uniqueId, appId];
-    return [self createRequestFromString:urlString timeout:NORMAL_TIMEOUT_SEC];
+    NSURLComponents* components = [self baseComponentsUsingHttps:YES];
+    components.path = @"/appasset";
+    components.queryItems = @[
+        [NSURLQueryItem queryItemWithName:@"uniqueid" value:_uniqueId],
+        [NSURLQueryItem queryItemWithName:@"appid" value:appId],
+        [NSURLQueryItem queryItemWithName:@"AssetType" value:@"2"],
+        [NSURLQueryItem queryItemWithName:@"AssetIdx" value:@"0"],
+    ];
+    return [self createRequestWithComponents:components timeout:NORMAL_TIMEOUT_SEC];
 }
 
 // Returns an array containing the certificate
