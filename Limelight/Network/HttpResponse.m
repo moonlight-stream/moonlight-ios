@@ -84,6 +84,11 @@
     node = node->children;
     
     while (node != NULL) {
+        if (node->type != XML_ELEMENT_NODE) {
+            node = node->next;
+            continue;
+        }
+        
         xmlChar* nodeVal = xmlNodeListGetString(docPtr, node->xmlChildrenNode, 1);
         
         NSString* value;
@@ -91,10 +96,10 @@
             value = @"";
         } else {
             value = [[NSString alloc] initWithCString:(const char*)nodeVal encoding:NSUTF8StringEncoding];
+            xmlFree(nodeVal);
         }
         NSString* key = [[NSString alloc] initWithCString:(const char*)node->name encoding:NSUTF8StringEncoding];
         [_elements setObject:value forKey:key];
-        xmlFree(nodeVal);
         node = node->next;
     }
     

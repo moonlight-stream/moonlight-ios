@@ -69,13 +69,17 @@ static const char* TAG_APP_INSTALL_PATH = "AppInstallPath";
     
     while (node != NULL) {
         //Log(LOG_D, @"node: %s", node->name);
-        if (!xmlStrcmp(node->name, (xmlChar*)TAG_APP)) {
+        if (node->type == XML_ELEMENT_NODE && !xmlStrcmp(node->name, (xmlChar*)TAG_APP)) {
             xmlNodePtr appInfoNode = node->xmlChildrenNode;
             NSString* appName = @"";
             NSString* appId = nil;
             NSString* hdrSupported = @"0";
             NSString* appInstallPath = nil;
             while (appInfoNode != NULL) {
+                if (appInfoNode->type != XML_ELEMENT_NODE) {
+                    appInfoNode = appInfoNode->next;
+                    continue;
+                }
                 if (!xmlStrcmp(appInfoNode->name, (xmlChar*)TAG_APP_TITLE)) {
                     xmlChar* nodeVal = xmlNodeListGetString(docPtr, appInfoNode->xmlChildrenNode, 1);
                     if (nodeVal != NULL) {
