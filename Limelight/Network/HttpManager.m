@@ -22,6 +22,10 @@
 #define NORMAL_TIMEOUT_SEC 5
 #define LONG_TIMEOUT_SEC 60
 
+#define MAX_DEFAULT_RESPONSE_SIZE (256 * 1024)
+#define MAX_APPLIST_RESPONSE_SIZE (4 * 1024 * 1024)
+#define MAX_APPASSET_RESPONSE_SIZE (16 * 1024 * 1024)
+
 @implementation HttpManager {
     NSString* _hostAddress;
     NSString* _urlSafeHostName;
@@ -34,6 +38,10 @@
     BOOL _isRawRequest;
     NSData* _requestPinnedCert;
     BOOL _requestCertMismatch;
+    NSUInteger _requestMaxResponseSize;
+    NSMutableData* _requestData;
+    NSError* _requestError;
+    dispatch_semaphore_t _requestLock;
     
     TemporaryHost *_host; // May be nil
     NSURLSession* _activeSession;
@@ -227,6 +235,16 @@
     return sessionConfig;
 }
 
++ (NSUInteger) maxResponseSizeForRequest:(NSURLRequest*)urlRequest {
+    NSString* path = urlRequest.URL.path;
+    if ([path isEqualToString:@"/applist"]) {
+        return MAX_APPLIST_RESPONSE_SIZE;
+    } else if ([path isEqualToString:@"/appasset"]) {
+        return MAX_APPASSET_RESPONSE_SIZE;
+    }
+    return MAX_DEFAULT_RESPONSE_SIZE;
+}
+
 - (NSData*) executeUrlRequest:(NSURLRequest*)urlRequest
                 sessionConfig:(NSURLSessionConfiguration*)sessionConfig
                  isRawRequest:(BOOL)isRawRequest
@@ -244,43 +262,17 @@
         return nil;
     }
 
-    __block NSData* requestResp = nil;
-    __block NSError* respError = nil;
-    __block dispatch_semaphore_t requestLock = dispatch_semaphore_create(0);
-
     _isRawRequest = isRawRequest;
     _requestPinnedCert = pinnedCert;
     _renewedServerCert = nil;
     _requestCertMismatch = NO;
+    _requestMaxResponseSize = [HttpManager maxResponseSizeForRequest:urlRequest];
+    _requestData = nil;
+    _requestError = nil;
+    _requestLock = dispatch_semaphore_create(0);
 
     NSURLSession* urlSession = [NSURLSession sessionWithConfiguration:sessionConfig delegate:self delegateQueue:nil];
-    NSURLSessionDataTask* task = [urlSession dataTaskWithRequest:urlRequest completionHandler:^(NSData * __nullable data, NSURLResponse * __nullable response, NSError * __nullable taskError) {
-        if (taskError != NULL) {
-            Log(LOG_D, @"Connection error: %@", taskError);
-            respError = taskError;
-        }
-        else if (![response isKindOfClass:[NSHTTPURLResponse class]]) {
-            Log(LOG_W, @"Received non-HTTP response: %@", response);
-            respError = [NSError errorWithDomain:NSURLErrorDomain
-                                            code:NSURLErrorBadServerResponse
-                                        userInfo:@{NSLocalizedDescriptionKey: @"Invalid server response"}];
-        }
-        else {
-            NSInteger httpStatusCode = ((NSHTTPURLResponse*)response).statusCode;
-            if (httpStatusCode < 200 || httpStatusCode >= 300) {
-                Log(LOG_W, @"Received unexpected HTTP status code: %ld", (long)httpStatusCode);
-                respError = [NSError errorWithDomain:NSURLErrorDomain
-                                                code:httpStatusCode
-                                            userInfo:@{NSLocalizedDescriptionKey: [NSHTTPURLResponse localizedStringForStatusCode:httpStatusCode]}];
-            }
-            else {
-                Log(LOG_D, @"Received response: %@", response);
-                requestResp = data;
-            }
-        }
-
-        dispatch_semaphore_signal(requestLock);
-    }];
+    NSURLSessionDataTask* task = [urlSession dataTaskWithRequest:urlRequest];
 
     BOOL cancelled = NO;
     @synchronized (self) {
@@ -297,13 +289,17 @@
         _requestPinnedCert = nil;
         _renewedServerCert = nil;
         _requestCertMismatch = NO;
+        _requestMaxResponseSize = 0;
+        _requestData = nil;
+        _requestError = nil;
+        _requestLock = nil;
         if (outError != NULL) {
             *outError = [HttpManager cancelledError];
         }
         return nil;
     }
 
-    dispatch_semaphore_wait(requestLock, DISPATCH_TIME_FOREVER);
+    dispatch_semaphore_wait(_requestLock, DISPATCH_TIME_FOREVER);
     @synchronized (self) {
         if (_activeSession == urlSession) {
             _activeSession = nil;
@@ -311,12 +307,18 @@
     }
     [urlSession invalidateAndCancel];
 
+    NSData* requestResp = _requestData;
+    NSError* respError = _requestError;
     BOOL certMismatch = _requestCertMismatch;
     NSData* renewedCert = _renewedServerCert;
     _isRawRequest = NO;
     _requestPinnedCert = nil;
     _renewedServerCert = nil;
     _requestCertMismatch = NO;
+    _requestMaxResponseSize = 0;
+    _requestData = nil;
+    _requestError = nil;
+    _requestLock = nil;
 
     if (respError != nil) {
         if (certMismatch) {
@@ -639,6 +641,74 @@
 // Returns the identity
 - (SecIdentityRef)getClientIdentity {
     return [CryptoManager copyClientIdentity];
+}
+
+- (void)URLSession:(NSURLSession *)session
+          dataTask:(NSURLSessionDataTask *)dataTask
+didReceiveResponse:(NSURLResponse *)response
+ completionHandler:(void (^)(NSURLSessionResponseDisposition disposition))completionHandler {
+    if (![response isKindOfClass:[NSHTTPURLResponse class]]) {
+        Log(LOG_W, @"Received non-HTTP response: %@", response);
+        _requestError = [NSError errorWithDomain:NSURLErrorDomain
+                                            code:NSURLErrorBadServerResponse
+                                        userInfo:@{NSLocalizedDescriptionKey: @"Invalid server response"}];
+        completionHandler(NSURLSessionResponseCancel);
+        return;
+    }
+
+    NSInteger httpStatusCode = ((NSHTTPURLResponse*)response).statusCode;
+    if (httpStatusCode < 200 || httpStatusCode >= 300) {
+        Log(LOG_W, @"Received unexpected HTTP status code: %ld", (long)httpStatusCode);
+        _requestError = [NSError errorWithDomain:NSURLErrorDomain
+                                            code:httpStatusCode
+                                        userInfo:@{NSLocalizedDescriptionKey: [NSHTTPURLResponse localizedStringForStatusCode:httpStatusCode]}];
+        completionHandler(NSURLSessionResponseCancel);
+        return;
+    }
+
+    if (response.expectedContentLength > 0 && (uint64_t)response.expectedContentLength > _requestMaxResponseSize) {
+        Log(LOG_W, @"Server response length %lld exceeds maximum allowed size %lu",
+            response.expectedContentLength, (unsigned long)_requestMaxResponseSize);
+        _requestError = [NSError errorWithDomain:NSURLErrorDomain
+                                            code:NSURLErrorDataLengthExceedsMaximum
+                                        userInfo:@{NSLocalizedDescriptionKey: @"Server response exceeded maximum allowed size"}];
+        completionHandler(NSURLSessionResponseCancel);
+        return;
+    }
+
+    Log(LOG_D, @"Received response: %@", response);
+    _requestData = response.expectedContentLength > 0
+        ? [NSMutableData dataWithCapacity:(NSUInteger)response.expectedContentLength]
+        : [NSMutableData data];
+    completionHandler(NSURLSessionResponseAllow);
+}
+
+- (void)URLSession:(NSURLSession *)session
+          dataTask:(NSURLSessionDataTask *)dataTask
+    didReceiveData:(NSData *)data {
+    if (_requestError != nil) {
+        return;
+    }
+    if (data.length > _requestMaxResponseSize - _requestData.length) {
+        Log(LOG_W, @"Server response exceeded maximum allowed size %lu", (unsigned long)_requestMaxResponseSize);
+        _requestError = [NSError errorWithDomain:NSURLErrorDomain
+                                            code:NSURLErrorDataLengthExceedsMaximum
+                                        userInfo:@{NSLocalizedDescriptionKey: @"Server response exceeded maximum allowed size"}];
+        _requestData = nil;
+        [dataTask cancel];
+        return;
+    }
+    [_requestData appendData:data];
+}
+
+- (void)URLSession:(NSURLSession *)session
+              task:(NSURLSessionTask *)task
+didCompleteWithError:(NSError *)error {
+    if (_requestError == nil && error != nil) {
+        Log(LOG_D, @"Connection error: %@", error);
+        _requestError = error;
+    }
+    dispatch_semaphore_signal(_requestLock);
 }
 
 - (void)URLSession:(NSURLSession *)session
