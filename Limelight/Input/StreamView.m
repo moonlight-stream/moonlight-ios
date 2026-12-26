@@ -35,7 +35,7 @@
     
     UIResponder* touchHandler;
     
-    id<UserInteractionDelegate> interactionDelegate;
+    __weak id<UserInteractionDelegate> interactionDelegate;
     __weak ControllerSupport* controllerSupport;
     NSTimer* interactionTimer;
     BOOL hasUserInteracted;

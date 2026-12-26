@@ -63,11 +63,11 @@
     CGRect _controlArea;
     CGSize _layoutSize;
     NSArray<NSValue*>* _divisionFrames;
-    UIView* _view;
+    __weak UIView* _view;
     OnScreenControlsLevel _level;
     BOOL _visible;
     
-    ControllerSupport *_controllerSupport;
+    __weak ControllerSupport *_controllerSupport;
     Controller *_controller;
     NSMutableArray* _deadTouches;
     BOOL _swapABXY;

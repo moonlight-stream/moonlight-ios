@@ -29,7 +29,7 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
     
     NSLock *_controllerStreamLock;
     NSMutableDictionary *_controllers;
-    id<ControllerSupportDelegate> _delegate;
+    __weak id<ControllerSupportDelegate> _delegate;
     
     BOOL _receivedMouseButtonEvents;
     float accumulatedDeltaX;
@@ -37,7 +37,7 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
     float accumulatedScrollX;
     float accumulatedScrollY;
     
-    OnScreenControls *_osc;
+    __weak OnScreenControls *_osc;
     Controller *_oscController;
     
 #define EMULATING_SELECT     0x1
