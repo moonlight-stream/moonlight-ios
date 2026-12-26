@@ -145,8 +145,7 @@
             }
             self->_connection = connection;
         }
-        NSOperationQueue* opQueue = [[NSOperationQueue alloc] init];
-        [opQueue addOperation:connection];
+        [connection start];
     });
 }
 

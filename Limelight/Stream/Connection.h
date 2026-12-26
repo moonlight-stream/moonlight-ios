@@ -23,11 +23,11 @@ typedef struct {
     int minHostProcessingLatency;
 } video_stats_t;
 
-@interface Connection : NSOperation <NSStreamDelegate>
+@interface Connection : NSObject
 
 -(id) initWithConfig:(StreamConfiguration*)config renderer:(VideoDecoderRenderer*)myRenderer connectionCallbacks:(id<ConnectionCallbacks>)callbacks;
+-(void) start;
 -(void) terminate;
--(void) main;
 -(BOOL) getVideoStats:(video_stats_t*)stats;
 -(NSString*) getActiveCodecName;
 

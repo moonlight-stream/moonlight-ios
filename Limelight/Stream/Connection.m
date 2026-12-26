@@ -29,9 +29,13 @@
     char _appVersionString[32];
     char _gfeVersionString[32];
     char _rtspSessionUrl[128];
+    VideoDecoderRenderer* _renderer;
+    id<ConnectionCallbacks> _connectionCallbacks;
+    BOOL _terminated;
 }
 
-static NSLock* initLock;
+static dispatch_queue_t connectionLifecycleQueue;
+static Connection* activeConnection;
 static OpusMSDecoder* opusDecoder;
 static id<ConnectionCallbacks> _callbacks;
 static int lastFrameNumber;
@@ -46,6 +50,13 @@ static void* audioBuffer;
 static int audioFrameSize;
 
 static VideoDecoderRenderer* renderer;
+
++ (void)initialize {
+    if (self == [Connection class]) {
+        connectionLifecycleQueue = dispatch_queue_create("com.moonlight.connection.lifecycle", DISPATCH_QUEUE_SERIAL);
+        videoStatsLock = [[NSLock alloc] init];
+    }
+}
 
 int DrDecoderSetup(int videoFormat, int width, int height, int redrawRate, void* context, int drFlags)
 {
@@ -374,34 +385,46 @@ void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t
 
 -(void) terminate
 {
-    // Interrupt any action blocking LiStartConnection(). This is
-    // thread-safe and done outside initLock on purpose, since we
-    // won't be able to acquire it if LiStartConnection is in
-    // progress.
-    LiInterruptConnection();
+    BOOL shouldInterrupt = NO;
+    @synchronized ([Connection class]) {
+        if (_terminated) {
+            return;
+        }
+        _terminated = YES;
+        shouldInterrupt = (activeConnection == self);
+    }
     
-    // We dispatch this async to get out because this can be invoked
-    // on a thread inside common and we don't want to deadlock. It also avoids
-    // blocking on the caller's thread waiting to acquire initLock.
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
-        [initLock lock];
-        LiStopConnection();
-        [initLock unlock];
+    if (shouldInterrupt) {
+        // Interrupt any action blocking LiStartConnection(). This is
+        // thread-safe and done outside connectionLifecycleQueue on purpose, since
+        // LiStartConnection may be blocking on that queue.
+        LiInterruptConnection();
+    }
+    
+    // Dispatch asynchronously on the serial lifecycle queue so this can be safely
+    // invoked from a callback thread inside moonlight-common-c while still
+    // strictly ordering teardown before any subsequent Connection's start.
+    dispatch_async(connectionLifecycleQueue, ^{
+        BOOL wasActive = NO;
+        @synchronized ([Connection class]) {
+            if (activeConnection == self) {
+                activeConnection = nil;
+                wasActive = YES;
+            }
+        }
+        if (wasActive) {
+            LiStopConnection();
+            renderer = nil;
+            _callbacks = nil;
+        }
     });
 }
 
 -(id) initWithConfig:(StreamConfiguration*)config renderer:(VideoDecoderRenderer*)myRenderer connectionCallbacks:(id<ConnectionCallbacks>)callbacks
 {
     self = [super init];
-
-    // Use a lock to ensure that only one thread is initializing
-    // or deinitializing a connection at a time.
-    if (initLock == nil) {
-        initLock = [[NSLock alloc] init];
-    }
-    
-    if (videoStatsLock == nil) {
-        videoStatsLock = [[NSLock alloc] init];
+    if (self == nil) {
+        return nil;
     }
     
     NSString *rawAddress = [Utils addressPortStringToAddress:config.host];
@@ -433,8 +456,8 @@ void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t
     }
     _serverInfo.serverCodecModeSupport = config.serverCodecModeSupport;
 
-    renderer = myRenderer;
-    _callbacks = callbacks;
+    _renderer = myRenderer;
+    _connectionCallbacks = callbacks;
 
     LiInitializeStreamConfiguration(&_streamConfig);
     _streamConfig.width = config.width;
@@ -495,17 +518,36 @@ void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t
     return self;
 }
 
--(void) main
+-(void) start
 {
-    [initLock lock];
-    LiStartConnection(&_serverInfo,
-                      &_streamConfig,
-                      &_clCallbacks,
-                      &_drCallbacks,
-                      &_arCallbacks,
-                      NULL, 0,
-                      NULL, 0);
-    [initLock unlock];
+    dispatch_async(connectionLifecycleQueue, ^{
+        @synchronized ([Connection class]) {
+            if (self->_terminated) {
+                return;
+            }
+            activeConnection = self;
+        }
+        
+        renderer = self->_renderer;
+        _callbacks = self->_connectionCallbacks;
+        
+        int err = LiStartConnection(&self->_serverInfo,
+                                    &self->_streamConfig,
+                                    &self->_clCallbacks,
+                                    &self->_drCallbacks,
+                                    &self->_arCallbacks,
+                                    NULL, 0,
+                                    NULL, 0);
+        if (err != 0) {
+            @synchronized ([Connection class]) {
+                if (activeConnection == self) {
+                    activeConnection = nil;
+                }
+            }
+            renderer = nil;
+            _callbacks = nil;
+        }
+    });
 }
 
 @end
