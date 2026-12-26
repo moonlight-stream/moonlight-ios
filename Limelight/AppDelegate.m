@@ -271,7 +271,7 @@ static void liLogMessage(const char* format, ...)
     }
     
     NSError *error = nil;
-    _persistentStoreCoordinator = [[NSPersistentStoreCoordinator alloc] initWithManagedObjectModel:[self managedObjectModel]];
+    NSPersistentStoreCoordinator *coordinator = [[NSPersistentStoreCoordinator alloc] initWithManagedObjectModel:[self managedObjectModel]];
     NSDictionary *options = [NSDictionary dictionaryWithObjectsAndKeys:
                              [NSNumber numberWithBool:YES], NSMigratePersistentStoresAutomaticallyOption,
                              [NSNumber numberWithBool:YES], NSInferMappingModelAutomaticallyOption, nil];
@@ -288,17 +288,21 @@ static void liLogMessage(const char* format, ...)
     // We must ensure the persistent store is ready to opened
     [self preparePersistentStore];
     
-    if (![_persistentStoreCoordinator addPersistentStoreWithType:storeType configuration:nil URL:[self getStoreURL] options:options error:&error]) {
+    if (![coordinator addPersistentStoreWithType:storeType configuration:nil URL:[self getStoreURL] options:options error:&error]) {
         // Log the error
         Log(LOG_E, @"Critical database error: %@, %@", error, [error userInfo]);
         
-        // Drop the database
+        // Drop the database and retry once
         [self dropDatabase];
         
-        // Try again
-        return [self persistentStoreCoordinator];
+        error = nil;
+        if (![coordinator addPersistentStoreWithType:storeType configuration:nil URL:[self getStoreURL] options:options error:&error]) {
+            Log(LOG_E, @"Critical database error after reset: %@, %@", error, [error userInfo]);
+            return nil;
+        }
     }
     
+    _persistentStoreCoordinator = coordinator;
     return _persistentStoreCoordinator;
 }
 
