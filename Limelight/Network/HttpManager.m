@@ -259,9 +259,24 @@
             Log(LOG_D, @"Connection error: %@", taskError);
             respError = taskError;
         }
+        else if (![response isKindOfClass:[NSHTTPURLResponse class]]) {
+            Log(LOG_W, @"Received non-HTTP response: %@", response);
+            respError = [NSError errorWithDomain:NSURLErrorDomain
+                                            code:NSURLErrorBadServerResponse
+                                        userInfo:@{NSLocalizedDescriptionKey: @"Invalid server response"}];
+        }
         else {
-            Log(LOG_D, @"Received response: %@", response);
-            requestResp = data;
+            NSInteger httpStatusCode = ((NSHTTPURLResponse*)response).statusCode;
+            if (httpStatusCode < 200 || httpStatusCode >= 300) {
+                Log(LOG_W, @"Received unexpected HTTP status code: %ld", (long)httpStatusCode);
+                respError = [NSError errorWithDomain:NSURLErrorDomain
+                                                code:httpStatusCode
+                                            userInfo:@{NSLocalizedDescriptionKey: [NSHTTPURLResponse localizedStringForStatusCode:httpStatusCode]}];
+            }
+            else {
+                Log(LOG_D, @"Received response: %@", response);
+                requestResp = data;
+            }
         }
 
         dispatch_semaphore_signal(requestLock);
@@ -373,19 +388,19 @@
             }
         }
         [request.response populateWithData:requestResp];
-        
-        // If the fallback error code was detected, issue the fallback request
-        if (request.response.statusCode == request.fallbackError && request.fallbackRequest != NULL) {
-            Log(LOG_D, @"Request failed with fallback error code: %d", request.fallbackError);
-            request.request = request.fallbackRequest;
-            request.fallbackError = 0;
-            request.fallbackRequest = NULL;
-            [self executeRequestSynchronously:request];
-        }
     }
     else if (respError && request.response) {
         request.response.statusCode = [respError code];
         request.response.statusMessage = [respError localizedDescription];
+    }
+    
+    // If the fallback error code was detected, issue the fallback request
+    if (request.response && request.response.statusCode == request.fallbackError && request.fallbackRequest != NULL) {
+        Log(LOG_D, @"Request failed with fallback error code: %d", request.fallbackError);
+        request.request = request.fallbackRequest;
+        request.fallbackError = 0;
+        request.fallbackRequest = NULL;
+        [self executeRequestSynchronously:request];
     }
 }
 
