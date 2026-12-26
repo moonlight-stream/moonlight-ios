@@ -57,6 +57,7 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
 
 -(void) rumble:(unsigned short)controllerNumber lowFreqMotor:(unsigned short)lowFreqMotor highFreqMotor:(unsigned short)highFreqMotor
 {
+    assert([NSThread isMainThread]);
     Controller* controller = [_controllers objectForKey:[NSNumber numberWithInteger:controllerNumber]];
     if (controller == nil && controllerNumber == 0 && _oscEnabled) {
         // TODO: Rumble emulation for OSC
@@ -72,6 +73,7 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
 
 -(void) rumbleTriggers:(uint16_t)controllerNumber leftTrigger:(uint16_t)leftTrigger rightTrigger:(uint16_t)rightTrigger
 {
+    assert([NSThread isMainThread]);
     Controller* controller = [_controllers objectForKey:[NSNumber numberWithInteger:controllerNumber]];
     if (controller == nil && controllerNumber == 0 && _oscEnabled) {
         // TODO: Trigger rumble emulation for OSC
@@ -87,6 +89,7 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
 
 - (void) setMotionEventState:(uint16_t)controllerNumber motionType:(uint8_t)motionType reportRateHz:(uint16_t)reportRateHz
 {
+    assert([NSThread isMainThread]);
     Controller* controller = [_controllers objectForKey:[NSNumber numberWithInteger:controllerNumber]];
     if (controller == nil) {
         // No connected controller for this player
@@ -108,24 +111,22 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
                 GCAcceleration emptyAccelSample = {};
                 controller.lastAccelSample = emptyAccelSample;
                 
-                dispatch_sync(dispatch_get_main_queue(), ^{
-                    controller.accelTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 / reportRateHz repeats:YES block:^(NSTimer *timer) {
-                        // Don't send duplicate samples
-                        GCAcceleration lastAccelSample = controller.lastAccelSample;
-                        GCAcceleration accelSample = controller.gamepad.motion.acceleration;
-                        if (memcmp(&accelSample, &lastAccelSample, sizeof(accelSample)) == 0) {
-                            return;
-                        }
-                        controller.lastAccelSample = accelSample;
-                        
-                        // Convert g to m/s^2
-                        LiSendControllerMotionEvent((uint8_t)controllerNumber,
-                                                    LI_MOTION_TYPE_ACCEL,
-                                                    accelSample.x * -9.80665f,
-                                                    accelSample.y * -9.80665f,
-                                                    accelSample.z * -9.80665f);
-                    }];
-                });
+                controller.accelTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 / reportRateHz repeats:YES block:^(NSTimer *timer) {
+                    // Don't send duplicate samples
+                    GCAcceleration lastAccelSample = controller.lastAccelSample;
+                    GCAcceleration accelSample = controller.gamepad.motion.acceleration;
+                    if (memcmp(&accelSample, &lastAccelSample, sizeof(accelSample)) == 0) {
+                        return;
+                    }
+                    controller.lastAccelSample = accelSample;
+                    
+                    // Convert g to m/s^2
+                    LiSendControllerMotionEvent((uint8_t)controllerNumber,
+                                                LI_MOTION_TYPE_ACCEL,
+                                                accelSample.x * -9.80665f,
+                                                accelSample.y * -9.80665f,
+                                                accelSample.z * -9.80665f);
+                }];
             }
             break;
             
@@ -138,24 +139,22 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
                 GCRotationRate emptyGyroSample = {};
                 controller.lastGyroSample = emptyGyroSample;
                 
-                dispatch_sync(dispatch_get_main_queue(), ^{
-                    controller.gyroTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 / reportRateHz repeats:YES block:^(NSTimer *timer) {
-                        // Don't send duplicate samples
-                        GCRotationRate lastGyroSample = controller.lastGyroSample;
-                        GCRotationRate gyroSample = controller.gamepad.motion.rotationRate;
-                        if (memcmp(&gyroSample, &lastGyroSample, sizeof(gyroSample)) == 0) {
-                            return;
-                        }
-                        controller.lastGyroSample = gyroSample;
-                        
-                        // Convert rad/s to deg/s
-                        LiSendControllerMotionEvent((uint8_t)controllerNumber,
-                                                    LI_MOTION_TYPE_GYRO,
-                                                    gyroSample.x * 57.2957795f,
-                                                    gyroSample.z * 57.2957795f,
-                                                    gyroSample.y * -57.2957795f);
-                    }];
-                });
+                controller.gyroTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 / reportRateHz repeats:YES block:^(NSTimer *timer) {
+                    // Don't send duplicate samples
+                    GCRotationRate lastGyroSample = controller.lastGyroSample;
+                    GCRotationRate gyroSample = controller.gamepad.motion.rotationRate;
+                    if (memcmp(&gyroSample, &lastGyroSample, sizeof(gyroSample)) == 0) {
+                        return;
+                    }
+                    controller.lastGyroSample = gyroSample;
+                    
+                    // Convert rad/s to deg/s
+                    LiSendControllerMotionEvent((uint8_t)controllerNumber,
+                                                LI_MOTION_TYPE_GYRO,
+                                                gyroSample.x * 57.2957795f,
+                                                gyroSample.z * 57.2957795f,
+                                                gyroSample.y * -57.2957795f);
+                }];
             }
             break;
     }
@@ -172,6 +171,7 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
 }
 
 -(void) setControllerLed:(uint16_t)controllerNumber r:(uint8_t)r g:(uint8_t)g b:(uint8_t)b {
+    assert([NSThread isMainThread]);
     Controller* controller = [_controllers objectForKey:[NSNumber numberWithInteger:controllerNumber]];
     if (controller == nil) {
         // No connected controller for this player
@@ -421,6 +421,7 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
 -(void) initializeControllerBattery:(Controller*) controller
 {
     if (controller.gamepad.battery) {
+        [controller.batteryTimer invalidate];
         // Poll for updated battery status every 30 seconds
         controller.batteryTimer = [NSTimer scheduledTimerWithTimeInterval:30 repeats:YES block:^(NSTimer *timer) {
             if (controller.lastBatteryState != controller.gamepad.battery.batteryState ||
@@ -663,15 +664,18 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
         if (useLegacyPausedHandler) {
             controller.controllerPausedHandler = ^(GCController *controller) {
                 Controller* limeController = [self->_controllers objectForKey:[NSNumber numberWithInteger:controller.playerIndex]];
+                if (limeController == nil) {
+                    return;
+                }
                 
-                // Get off the main thread
-                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
-                    [self setButtonFlag:limeController flags:PLAY_FLAG];
-                    [self updateFinished:limeController];
-                    
-                    // Pause for 100 ms
-                    usleep(100 * 1000);
-                    
+                [self setButtonFlag:limeController flags:PLAY_FLAG];
+                [self updateFinished:limeController];
+                
+                // Pause for 100 ms before releasing
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(100 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+                    if ([self->_controllers objectForKey:[NSNumber numberWithInteger:limeController.playerIndex]] != limeController) {
+                        return;
+                    }
                     [self clearButtonFlag:limeController flags:PLAY_FLAG];
                     [self updateFinished:limeController];
                 });
