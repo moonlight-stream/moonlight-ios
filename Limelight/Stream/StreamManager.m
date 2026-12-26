@@ -20,6 +20,9 @@
 
 #include <Limelight.h>
 
+@interface StreamManager () <ConnectionCallbacks>
+@end
+
 @implementation StreamManager {
     StreamConfiguration* _config;
 
@@ -72,11 +75,11 @@
         NSString* gfeVersion = [serverInfoResp getStringTag:@"GfeVersion"];
         NSString* serverState = [serverInfoResp getStringTag:@"state"];
         if (![serverInfoResp isStatusOk]) {
-            [_callbacks launchFailed:serverInfoResp.statusMessage];
+            [self launchFailed:serverInfoResp.statusMessage];
             return;
         }
         else if (pairStatus == NULL || appversion == NULL || serverState == NULL) {
-            [_callbacks launchFailed:@"Failed to connect to PC"];
+            [self launchFailed:@"Failed to connect to PC"];
             return;
         }
 
@@ -86,7 +89,7 @@
         
         if (![pairStatus isEqualToString:@"1"]) {
             // Not paired
-            [_callbacks launchFailed:@"Device not paired to PC"];
+            [self launchFailed:@"Device not paired to PC"];
             return;
         }
         
@@ -96,7 +99,7 @@
             // We can't directly identify Pascal, but we can look for HEVC Main10 which was added in the same generation.
             NSString* codecSupport = [serverInfoResp getStringTag:@"ServerCodecModeSupport"];
             if (codecSupport == nil || !([codecSupport intValue] & 0x200)) {
-                [_callbacks launchFailed:@"Your host PC's GPU doesn't support streaming video resolutions over 4K."];
+                [self launchFailed:@"Your host PC's GPU doesn't support streaming video resolutions over 4K."];
                 return;
             }
         }
@@ -137,8 +140,8 @@
         if (self.isCancelled) {
             return;
         }
-        VideoDecoderRenderer* renderer = [[VideoDecoderRenderer alloc] initWithView:self->_renderView callbacks:self->_callbacks useFramePacing:self->_config.useFramePacing];
-        Connection* connection = [[Connection alloc] initWithConfig:self->_config renderer:renderer connectionCallbacks:self->_callbacks];
+        VideoDecoderRenderer* renderer = [[VideoDecoderRenderer alloc] initWithView:self->_renderView callbacks:self useFramePacing:self->_config.useFramePacing];
+        Connection* connection = [[Connection alloc] initWithConfig:self->_config renderer:renderer connectionCallbacks:self];
         @synchronized (self) {
             if (self.isCancelled) {
                 return;
@@ -147,6 +150,35 @@
         }
         [connection start];
     });
+}
+
+- (void) dispatchToCallbacks:(void (^)(id<ConnectionCallbacks> callbacks))block
+{
+    if (self.isCancelled) {
+        return;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self.isCancelled) {
+            return;
+        }
+        id<ConnectionCallbacks> callbacks;
+        @synchronized (self) {
+            callbacks = self->_callbacks;
+        }
+        if (callbacks != nil) {
+            block(callbacks);
+        }
+    });
+}
+
+- (void) terminateConnection
+{
+    Connection* connection;
+    @synchronized (self) {
+        connection = _connection;
+        _connection = nil;
+    }
+    [connection terminate];
 }
 
 - (void) cancel
@@ -162,11 +194,90 @@
 - (void) stopStream
 {
     [self cancel];
-    Connection* connection;
     @synchronized (self) {
-        connection = _connection;
+        _callbacks = nil;
     }
-    [connection terminate];
+    [self terminateConnection];
+}
+
+- (void) connectionStarted {
+    [self dispatchToCallbacks:^(id<ConnectionCallbacks> callbacks) {
+        [callbacks connectionStarted];
+    }];
+}
+
+- (void) connectionTerminated:(int)errorCode portTestResults:(unsigned int)portTestResults {
+    [self terminateConnection];
+    [self dispatchToCallbacks:^(id<ConnectionCallbacks> callbacks) {
+        [callbacks connectionTerminated:errorCode portTestResults:portTestResults];
+    }];
+}
+
+- (void) stageStarting:(const char*)stageName {
+    [self dispatchToCallbacks:^(id<ConnectionCallbacks> callbacks) {
+        [callbacks stageStarting:stageName];
+    }];
+}
+
+- (void) stageComplete:(const char*)stageName {
+    [self dispatchToCallbacks:^(id<ConnectionCallbacks> callbacks) {
+        [callbacks stageComplete:stageName];
+    }];
+}
+
+- (void) stageFailed:(const char*)stageName withError:(int)errorCode portTestFlags:(int)portTestFlags portTestResults:(unsigned int)portTestResults {
+    [self terminateConnection];
+    [self dispatchToCallbacks:^(id<ConnectionCallbacks> callbacks) {
+        [callbacks stageFailed:stageName withError:errorCode portTestFlags:portTestFlags portTestResults:portTestResults];
+    }];
+}
+
+- (void) launchFailed:(NSString*)message {
+    [self dispatchToCallbacks:^(id<ConnectionCallbacks> callbacks) {
+        [callbacks launchFailed:message];
+    }];
+}
+
+- (void) rumble:(unsigned short)controllerNumber lowFreqMotor:(unsigned short)lowFreqMotor highFreqMotor:(unsigned short)highFreqMotor {
+    [self dispatchToCallbacks:^(id<ConnectionCallbacks> callbacks) {
+        [callbacks rumble:controllerNumber lowFreqMotor:lowFreqMotor highFreqMotor:highFreqMotor];
+    }];
+}
+
+- (void) connectionStatusUpdate:(int)status {
+    [self dispatchToCallbacks:^(id<ConnectionCallbacks> callbacks) {
+        [callbacks connectionStatusUpdate:status];
+    }];
+}
+
+- (void) setHdrMode:(bool)enabled {
+    [self dispatchToCallbacks:^(id<ConnectionCallbacks> callbacks) {
+        [callbacks setHdrMode:enabled];
+    }];
+}
+
+- (void) rumbleTriggers:(uint16_t)controllerNumber leftTrigger:(uint16_t)leftTrigger rightTrigger:(uint16_t)rightTrigger {
+    [self dispatchToCallbacks:^(id<ConnectionCallbacks> callbacks) {
+        [callbacks rumbleTriggers:controllerNumber leftTrigger:leftTrigger rightTrigger:rightTrigger];
+    }];
+}
+
+- (void) setMotionEventState:(uint16_t)controllerNumber motionType:(uint8_t)motionType reportRateHz:(uint16_t)reportRateHz {
+    [self dispatchToCallbacks:^(id<ConnectionCallbacks> callbacks) {
+        [callbacks setMotionEventState:controllerNumber motionType:motionType reportRateHz:reportRateHz];
+    }];
+}
+
+- (void) setControllerLed:(uint16_t)controllerNumber r:(uint8_t)r g:(uint8_t)g b:(uint8_t)b {
+    [self dispatchToCallbacks:^(id<ConnectionCallbacks> callbacks) {
+        [callbacks setControllerLed:controllerNumber r:r g:g b:b];
+    }];
+}
+
+- (void) videoContentShown {
+    [self dispatchToCallbacks:^(id<ConnectionCallbacks> callbacks) {
+        [callbacks videoContentShown];
+    }];
 }
 
 - (BOOL) launchApp:(HttpManager*)hMan receiveSessionUrl:(NSString**)sessionUrl {
@@ -177,11 +288,11 @@
     }
     NSString *gameSession = [launchResp getStringTag:@"gamesession"];
     if (![launchResp isStatusOk]) {
-        [_callbacks launchFailed:launchResp.statusMessage];
+        [self launchFailed:launchResp.statusMessage];
         Log(LOG_E, @"Failed Launch Response: %@", launchResp.statusMessage);
         return FALSE;
     } else if (gameSession == NULL || [gameSession isEqualToString:@"0"]) {
-        [_callbacks launchFailed:@"Failed to launch app"];
+        [self launchFailed:@"Failed to launch app"];
         Log(LOG_E, @"Failed to parse game session");
         return FALSE;
     }
@@ -198,11 +309,11 @@
     }
     NSString* resume = [resumeResp getStringTag:@"resume"];
     if (![resumeResp isStatusOk]) {
-        [_callbacks launchFailed:resumeResp.statusMessage];
+        [self launchFailed:resumeResp.statusMessage];
         Log(LOG_E, @"Failed Resume Response: %@", resumeResp.statusMessage);
         return FALSE;
     } else if (resume == NULL || [resume isEqualToString:@"0"]) {
-        [_callbacks launchFailed:@"Failed to resume app"];
+        [self launchFailed:@"Failed to resume app"];
         Log(LOG_E, @"Failed to parse resume response");
         return FALSE;
     }

@@ -258,9 +258,12 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 - (void)willMoveToParentViewController:(UIViewController *)parent {
     // Only cleanup when we're being destroyed
     if (parent == nil) {
+        [self updatePreferredDisplayMode:NO];
+        [_statsUpdateTimer invalidate];
+        _statsUpdateTimer = nil;
+        [_streamMan stopStream];
         [_controllerSupport cleanup];
         [UIApplication sharedApplication].idleTimerDisabled = NO;
-        [_streamMan stopStream];
         if (_inactivityTimer != nil) {
             [_inactivityTimer invalidate];
             _inactivityTimer = nil;
@@ -294,11 +297,8 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 #endif
 
 - (void)updateStatsOverlay {
-    NSString* overlayText = [self->_streamMan getStatsOverlayText];
-    
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [self updateOverlayText:overlayText];
-    });
+    NSString* overlayText = [_streamMan getStatsOverlayText];
+    [self updateOverlayText:overlayText];
 }
 
 - (void)updateOverlayText:(NSString*)text {
@@ -346,12 +346,6 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 }
 
 - (void) returnToMainFrame {
-    // Reset display mode back to default
-    [self updatePreferredDisplayMode:NO];
-    
-    [_statsUpdateTimer invalidate];
-    _statsUpdateTimer = nil;
-    
     [self.navigationController popToRootViewControllerAnimated:YES];
 }
 
@@ -419,169 +413,159 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 
 - (void) connectionStarted {
     Log(LOG_I, @"Connection started");
-    dispatch_async(dispatch_get_main_queue(), ^{
-        // Leave the spinner spinning until it's obscured by
-        // the first frame of video.
-        self->_stageLabel.hidden = YES;
-        self->_tipLabel.hidden = YES;
-        
-        [self->_streamView showOnScreenControls];
-        
-        [self->_controllerSupport connectionEstablished];
-        
-        if (self->_settings.statsOverlay) {
-            self->_statsUpdateTimer = [NSTimer scheduledTimerWithTimeInterval:1.0f
-                                                                       target:self
-                                                                     selector:@selector(updateStatsOverlay)
-                                                                     userInfo:nil
-                                                                      repeats:YES];
-        }
-    });
+
+    // Leave the spinner spinning until it's obscured by
+    // the first frame of video.
+    _stageLabel.hidden = YES;
+    _tipLabel.hidden = YES;
+    
+    [_streamView showOnScreenControls];
+    
+    [_controllerSupport connectionEstablished];
+    
+    if (_settings.statsOverlay) {
+        [_statsUpdateTimer invalidate];
+        __weak typeof(self) weakSelf = self;
+        _statsUpdateTimer = [NSTimer scheduledTimerWithTimeInterval:1.0f
+                                                            repeats:YES
+                                                              block:^(NSTimer *timer) {
+            StreamFrameViewController* strongSelf = weakSelf;
+            if (strongSelf == nil) {
+                [timer invalidate];
+                return;
+            }
+            [strongSelf updateStatsOverlay];
+        }];
+    }
 }
 
-- (void)connectionTerminated:(int)errorCode {
+- (void)connectionTerminated:(int)errorCode portTestResults:(unsigned int)portTestResults {
     Log(LOG_I, @"Connection terminated: %d", errorCode);
+
+    // Allow the display to go to sleep now
+    [UIApplication sharedApplication].idleTimerDisabled = NO;
     
+    NSString* title;
+    NSString* message;
     unsigned int portFlags = LiGetPortFlagsFromTerminationErrorCode(errorCode);
-    unsigned int portTestResults = LiTestClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
     
-    dispatch_async(dispatch_get_main_queue(), ^{
-        // Allow the display to go to sleep now
-        [UIApplication sharedApplication].idleTimerDisabled = NO;
-        
-        NSString* title;
-        NSString* message;
-        
-        if (portTestResults != ML_TEST_RESULT_INCONCLUSIVE && portTestResults != 0) {
-            title = @"Connection Error";
-            message = @"Your device's network connection is blocking Moonlight. Streaming may not work while connected to this network.";
-        }
-        else {
-            switch (errorCode) {
-                case ML_ERROR_GRACEFUL_TERMINATION:
-                    [self returnToMainFrame];
-                    return;
-                    
-                case ML_ERROR_NO_VIDEO_TRAFFIC:
-                    title = @"Connection Error";
-                    message = @"No video received from host.";
-                    if (portFlags != 0) {
-                        char failingPorts[256];
-                        LiStringifyPortFlags(portFlags, "\n", failingPorts, sizeof(failingPorts));
-                        message = [message stringByAppendingString:[NSString stringWithFormat:@"\n\nCheck your firewall and port forwarding rules for port(s):\n%s", failingPorts]];
-                    }
-                    break;
-                    
-                case ML_ERROR_NO_VIDEO_FRAME:
-                    title = @"Connection Error";
-                    message = @"Your network connection isn't performing well. Reduce your video bitrate setting or try a faster connection.";
-                    break;
-                    
-                case ML_ERROR_UNEXPECTED_EARLY_TERMINATION:
-                case ML_ERROR_PROTECTED_CONTENT:
-                    title = @"Connection Error";
-                    message = @"Something went wrong on your host PC when starting the stream.\n\nMake sure you don't have any DRM-protected content open on your host PC. You can also try restarting your host PC.\n\nIf the issue persists, try reinstalling your GPU drivers and GeForce Experience.";
-                    break;
-                    
-                case ML_ERROR_FRAME_CONVERSION:
-                    title = @"Connection Error";
-                    message = @"The host PC reported a fatal video encoding error.\n\nTry disabling HDR mode, changing the streaming resolution, or changing your host PC's display resolution.";
-                    break;
-                    
-                default:
-                {
-                    NSString* errorString;
-                    if (abs(errorCode) > 1000) {
-                        // We'll assume large errors are hex values
-                        errorString = [NSString stringWithFormat:@"%08X", (uint32_t)errorCode];
-                    }
-                    else {
-                        // Smaller values will just be printed as decimal (probably errno.h values)
-                        errorString = [NSString stringWithFormat:@"%d", errorCode];
-                    }
-                    
-                    title = @"Connection Terminated";
-                    message = [NSString stringWithFormat: @"The connection was terminated\n\nError code: %@", errorString];
-                    break;
+    if (portTestResults != ML_TEST_RESULT_INCONCLUSIVE && portTestResults != 0) {
+        title = @"Connection Error";
+        message = @"Your device's network connection is blocking Moonlight. Streaming may not work while connected to this network.";
+    }
+    else {
+        switch (errorCode) {
+            case ML_ERROR_GRACEFUL_TERMINATION:
+                [self returnToMainFrame];
+                return;
+                
+            case ML_ERROR_NO_VIDEO_TRAFFIC:
+                title = @"Connection Error";
+                message = @"No video received from host.";
+                if (portFlags != 0) {
+                    char failingPorts[256];
+                    LiStringifyPortFlags(portFlags, "\n", failingPorts, sizeof(failingPorts));
+                    message = [message stringByAppendingString:[NSString stringWithFormat:@"\n\nCheck your firewall and port forwarding rules for port(s):\n%s", failingPorts]];
                 }
+                break;
+                
+            case ML_ERROR_NO_VIDEO_FRAME:
+                title = @"Connection Error";
+                message = @"Your network connection isn't performing well. Reduce your video bitrate setting or try a faster connection.";
+                break;
+                
+            case ML_ERROR_UNEXPECTED_EARLY_TERMINATION:
+            case ML_ERROR_PROTECTED_CONTENT:
+                title = @"Connection Error";
+                message = @"Something went wrong on your host PC when starting the stream.\n\nMake sure you don't have any DRM-protected content open on your host PC. You can also try restarting your host PC.\n\nIf the issue persists, try reinstalling your GPU drivers and GeForce Experience.";
+                break;
+                
+            case ML_ERROR_FRAME_CONVERSION:
+                title = @"Connection Error";
+                message = @"The host PC reported a fatal video encoding error.\n\nTry disabling HDR mode, changing the streaming resolution, or changing your host PC's display resolution.";
+                break;
+                
+            default:
+            {
+                NSString* errorString;
+                if (abs(errorCode) > 1000) {
+                    // We'll assume large errors are hex values
+                    errorString = [NSString stringWithFormat:@"%08X", (uint32_t)errorCode];
+                }
+                else {
+                    // Smaller values will just be printed as decimal (probably errno.h values)
+                    errorString = [NSString stringWithFormat:@"%d", errorCode];
+                }
+                
+                title = @"Connection Terminated";
+                message = [NSString stringWithFormat: @"The connection was terminated\n\nError code: %@", errorString];
+                break;
             }
         }
-        
-        UIAlertController* conTermAlert = [UIAlertController alertControllerWithTitle:title
-                                                                              message:message
-                                                                       preferredStyle:UIAlertControllerStyleAlert];
-        [Utils addHelpOptionToDialog:conTermAlert];
-        [conTermAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
-            [self returnToMainFrame];
-        }]];
-        [self presentViewController:conTermAlert animated:YES completion:nil];
-    });
-
-    [_streamMan stopStream];
+    }
+    
+    UIAlertController* conTermAlert = [UIAlertController alertControllerWithTitle:title
+                                                                          message:message
+                                                                   preferredStyle:UIAlertControllerStyleAlert];
+    [Utils addHelpOptionToDialog:conTermAlert];
+    [conTermAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
+        [self returnToMainFrame];
+    }]];
+    [self presentViewController:conTermAlert animated:YES completion:nil];
 }
 
 - (void) stageStarting:(const char*)stageName {
     Log(LOG_I, @"Starting %s", stageName);
-    dispatch_async(dispatch_get_main_queue(), ^{
-        NSString* lowerCase = [NSString stringWithFormat:@"%s in progress...", stageName];
-        NSString* titleCase = [[[lowerCase substringToIndex:1] uppercaseString] stringByAppendingString:[lowerCase substringFromIndex:1]];
-        [self->_stageLabel setText:titleCase];
-        [self->_stageLabel sizeToFit];
-        self->_stageLabel.center = CGPointMake(self.view.frame.size.width / 2, self->_stageLabel.center.y);
-    });
+    NSString* lowerCase = [NSString stringWithFormat:@"%s in progress...", stageName];
+    NSString* titleCase = [[[lowerCase substringToIndex:1] uppercaseString] stringByAppendingString:[lowerCase substringFromIndex:1]];
+    [_stageLabel setText:titleCase];
+    [_stageLabel sizeToFit];
+    _stageLabel.center = CGPointMake(self.view.frame.size.width / 2, _stageLabel.center.y);
 }
 
 - (void) stageComplete:(const char*)stageName {
 }
 
-- (void) stageFailed:(const char*)stageName withError:(int)errorCode portTestFlags:(int)portTestFlags {
+- (void) stageFailed:(const char*)stageName withError:(int)errorCode portTestFlags:(int)portTestFlags portTestResults:(unsigned int)portTestResults {
     Log(LOG_I, @"Stage %s failed: %d", stageName, errorCode);
-    
-    unsigned int portTestResults = LiTestClientConnectivity(CONN_TEST_SERVER, 443, portTestFlags);
 
-    dispatch_async(dispatch_get_main_queue(), ^{
-        // Allow the display to go to sleep now
-        [UIApplication sharedApplication].idleTimerDisabled = NO;
-        
-        NSString* message = [NSString stringWithFormat:@"%s failed with error %d", stageName, errorCode];
-        if (portTestFlags != 0) {
-            char failingPorts[256];
-            LiStringifyPortFlags(portTestFlags, "\n", failingPorts, sizeof(failingPorts));
-            message = [message stringByAppendingString:[NSString stringWithFormat:@"\n\nCheck your firewall and port forwarding rules for port(s):\n%s", failingPorts]];
-        }
-        if (portTestResults != ML_TEST_RESULT_INCONCLUSIVE && portTestResults != 0) {
-            message = [message stringByAppendingString:@"\n\nYour device's network connection is blocking Moonlight. Streaming may not work while connected to this network."];
-        }
-        
-        UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Connection Failed"
-                                                                       message:message
-                                                                preferredStyle:UIAlertControllerStyleAlert];
-        [Utils addHelpOptionToDialog:alert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
-            [self returnToMainFrame];
-        }]];
-        [self presentViewController:alert animated:YES completion:nil];
-    });
+    // Allow the display to go to sleep now
+    [UIApplication sharedApplication].idleTimerDisabled = NO;
     
-    [_streamMan stopStream];
+    NSString* message = [NSString stringWithFormat:@"%s failed with error %d", stageName, errorCode];
+    if (portTestFlags != 0) {
+        char failingPorts[256];
+        LiStringifyPortFlags(portTestFlags, "\n", failingPorts, sizeof(failingPorts));
+        message = [message stringByAppendingString:[NSString stringWithFormat:@"\n\nCheck your firewall and port forwarding rules for port(s):\n%s", failingPorts]];
+    }
+    if (portTestResults != ML_TEST_RESULT_INCONCLUSIVE && portTestResults != 0) {
+        message = [message stringByAppendingString:@"\n\nYour device's network connection is blocking Moonlight. Streaming may not work while connected to this network."];
+    }
+    
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Connection Failed"
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [Utils addHelpOptionToDialog:alert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
+        [self returnToMainFrame];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void) launchFailed:(NSString*)message {
     Log(LOG_I, @"Launch failed: %@", message);
+
+    // Allow the display to go to sleep now
+    [UIApplication sharedApplication].idleTimerDisabled = NO;
     
-    dispatch_async(dispatch_get_main_queue(), ^{
-        // Allow the display to go to sleep now
-        [UIApplication sharedApplication].idleTimerDisabled = NO;
-        
-        UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Connection Error"
-                                                                       message:message
-                                                                preferredStyle:UIAlertControllerStyleAlert];
-        [Utils addHelpOptionToDialog:alert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
-            [self returnToMainFrame];
-        }]];
-        [self presentViewController:alert animated:YES completion:nil];
-    });
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"Connection Error"
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [Utils addHelpOptionToDialog:alert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
+        [self returnToMainFrame];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)rumble:(unsigned short)controllerNumber lowFreqMotor:(unsigned short)lowFreqMotor highFreqMotor:(unsigned short)highFreqMotor {
@@ -616,22 +600,20 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
         return;
     }
     
-    dispatch_async(dispatch_get_main_queue(), ^{
-        switch (status) {
-            case CONN_STATUS_OKAY:
-                [self updateOverlayText:nil];
-                break;
-                
-            case CONN_STATUS_POOR:
-                if (self->_streamConfig.bitRate > 5000) {
-                    [self updateOverlayText:@"Slow connection to PC\nReduce your bitrate"];
-                }
-                else {
-                    [self updateOverlayText:@"Poor connection to PC"];
-                }
-                break;
-        }
-    });
+    switch (status) {
+        case CONN_STATUS_OKAY:
+            [self updateOverlayText:nil];
+            break;
+            
+        case CONN_STATUS_POOR:
+            if (_streamConfig.bitRate > 5000) {
+                [self updateOverlayText:@"Slow connection to PC\nReduce your bitrate"];
+            }
+            else {
+                [self updateOverlayText:@"Poor connection to PC"];
+            }
+            break;
+    }
 }
 
 - (void) updatePreferredDisplayMode:(BOOL)streamActive {
@@ -676,9 +658,7 @@ static const CGFloat MIN_EXIT_SWIPE_DISTANCE = 100;
 
 - (void) setHdrMode:(bool)enabled {
     Log(LOG_I, @"HDR is now: %s", enabled ? "active" : "inactive");
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [self updatePreferredDisplayMode:YES];
-    });
+    [self updatePreferredDisplayMode:YES];
 }
 
 - (void) videoContentShown {

@@ -327,60 +327,84 @@ void ArDecodeAndPlaySample(char* sampleData, int sampleLength)
     }
 }
 
+static id<ConnectionCallbacks> getActiveCallbacks(void)
+{
+    @synchronized ([Connection class]) {
+        if (activeConnection == nil || activeConnection->_terminated) {
+            return nil;
+        }
+        return _callbacks;
+    }
+}
+
 void ClStageStarting(int stage)
 {
-    [_callbacks stageStarting:LiGetStageName(stage)];
+    [getActiveCallbacks() stageStarting:LiGetStageName(stage)];
 }
 
 void ClStageComplete(int stage)
 {
-    [_callbacks stageComplete:LiGetStageName(stage)];
+    [getActiveCallbacks() stageComplete:LiGetStageName(stage)];
 }
 
 void ClStageFailed(int stage, int errorCode)
 {
-    [_callbacks stageFailed:LiGetStageName(stage) withError:errorCode portTestFlags:LiGetPortFlagsFromStage(stage)];
+    id<ConnectionCallbacks> callbacks = getActiveCallbacks();
+    if (callbacks == nil) {
+        return;
+    }
+    int portFlags = LiGetPortFlagsFromStage(stage);
+    unsigned int portTestResults = LiTestClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
+    [callbacks stageFailed:LiGetStageName(stage) withError:errorCode portTestFlags:portFlags portTestResults:portTestResults];
 }
 
 void ClConnectionStarted(void)
 {
-    [_callbacks connectionStarted];
+    [getActiveCallbacks() connectionStarted];
 }
 
 void ClConnectionTerminated(int errorCode)
 {
-    [_callbacks connectionTerminated: errorCode];
+    id<ConnectionCallbacks> callbacks = getActiveCallbacks();
+    if (callbacks == nil) {
+        return;
+    }
+    unsigned int portFlags = LiGetPortFlagsFromTerminationErrorCode(errorCode);
+    unsigned int portTestResults = (errorCode == ML_ERROR_GRACEFUL_TERMINATION)
+        ? 0
+        : LiTestClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
+    [callbacks connectionTerminated:errorCode portTestResults:portTestResults];
 }
 
 void ClRumble(unsigned short controllerNumber, unsigned short lowFreqMotor, unsigned short highFreqMotor)
 {
-    [_callbacks rumble:controllerNumber lowFreqMotor:lowFreqMotor highFreqMotor:highFreqMotor];
+    [getActiveCallbacks() rumble:controllerNumber lowFreqMotor:lowFreqMotor highFreqMotor:highFreqMotor];
 }
 
 void ClConnectionStatusUpdate(int status)
 {
-    [_callbacks connectionStatusUpdate:status];
+    [getActiveCallbacks() connectionStatusUpdate:status];
 }
 
 void ClSetHdrMode(bool enabled)
 {
     [renderer setHdrMode:enabled];
-    [_callbacks setHdrMode:enabled];
+    [getActiveCallbacks() setHdrMode:enabled];
 }
 
 void ClRumbleTriggers(uint16_t controllerNumber, uint16_t leftTriggerMotor, uint16_t rightTriggerMotor)
 {
-    [_callbacks rumbleTriggers:controllerNumber leftTrigger:leftTriggerMotor rightTrigger:rightTriggerMotor];
+    [getActiveCallbacks() rumbleTriggers:controllerNumber leftTrigger:leftTriggerMotor rightTrigger:rightTriggerMotor];
 }
 
 void ClSetMotionEventState(uint16_t controllerNumber, uint8_t motionType, uint16_t reportRateHz)
 {
-    [_callbacks setMotionEventState:controllerNumber motionType:motionType reportRateHz:reportRateHz];
+    [getActiveCallbacks() setMotionEventState:controllerNumber motionType:motionType reportRateHz:reportRateHz];
 }
 
 void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t b)
 {
-    [_callbacks setControllerLed:controllerNumber r:r g:g b:b];
+    [getActiveCallbacks() setControllerLed:controllerNumber r:r g:g b:b];
 }
 
 -(void) terminate
@@ -409,14 +433,16 @@ void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t
         @synchronized ([Connection class]) {
             if (activeConnection == self) {
                 activeConnection = nil;
+                _callbacks = nil;
                 wasActive = YES;
             }
         }
         if (wasActive) {
             LiStopConnection();
             renderer = nil;
-            _callbacks = nil;
         }
+        self->_renderer = nil;
+        self->_connectionCallbacks = nil;
     });
 }
 
@@ -523,13 +549,15 @@ void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t
     dispatch_async(connectionLifecycleQueue, ^{
         @synchronized ([Connection class]) {
             if (self->_terminated) {
+                self->_renderer = nil;
+                self->_connectionCallbacks = nil;
                 return;
             }
             activeConnection = self;
+            _callbacks = self->_connectionCallbacks;
         }
         
         renderer = self->_renderer;
-        _callbacks = self->_connectionCallbacks;
         
         int err = LiStartConnection(&self->_serverInfo,
                                     &self->_streamConfig,
@@ -542,10 +570,12 @@ void ClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t
             @synchronized ([Connection class]) {
                 if (activeConnection == self) {
                     activeConnection = nil;
+                    _callbacks = nil;
                 }
             }
             renderer = nil;
-            _callbacks = nil;
+            self->_renderer = nil;
+            self->_connectionCallbacks = nil;
         }
     });
 }
