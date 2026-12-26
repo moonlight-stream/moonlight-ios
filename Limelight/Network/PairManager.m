@@ -11,49 +11,116 @@
 #import "HttpResponse.h"
 #import "HttpRequest.h"
 #import "ServerInfoResponse.h"
+#import "TemporaryHost.h"
 
 #include "Limelight.h"
 
 @implementation PairManager {
     HttpManager* _httpManager;
+    TemporaryHost* _host;
     NSData* _clientCert;
     id<PairCallback> _callback;
 }
 
-- (id) initWithManager:(HttpManager*)httpManager clientCert:(NSData*)clientCert callback:(id<PairCallback>)callback {
+- (id) initWithManager:(HttpManager*)httpManager host:(TemporaryHost*)host clientCert:(NSData*)clientCert callback:(id<PairCallback>)callback {
     self = [super init];
     _httpManager = httpManager;
+    _host = host;
     _clientCert = clientCert;
     _callback = callback;
     return self;
 }
 
-- (void) main {
-    // We have to call startPairing before calling any other _callback functions
-    NSString* PIN = [self generatePIN];
-    [_callback startPairing:PIN];
-    if (PIN == nil) {
-        [_callback pairFailed:@"Failed to generate PIN"];
+- (void) dispatchToCallback:(void (^)(id<PairCallback> callback))block {
+    if (self.isCancelled) {
         return;
     }
-    
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self.isCancelled) {
+            return;
+        }
+        id<PairCallback> callback;
+        @synchronized (self) {
+            callback = self->_callback;
+        }
+        if (callback != nil) {
+            block(callback);
+        }
+    });
+}
+
+- (void) cancel {
+    [super cancel];
+    @synchronized (self) {
+        _callback = nil;
+    }
+    [_httpManager cancel];
+}
+
+- (void) main {
+    if (self.isCancelled) {
+        return;
+    }
+
     ServerInfoResponse* serverInfoResp = [[ServerInfoResponse alloc] init];
     [_httpManager executeRequestSynchronously:[HttpRequest requestForResponse:serverInfoResp withUrlRequest:[_httpManager newServerInfoRequest:false]
                                                fallbackError:401 fallbackRequest:[_httpManager newHttpServerInfoRequest]]];
+    if (self.isCancelled) {
+        return;
+    }
+
     if ([serverInfoResp isStatusOk]) {
+        NSInteger parsedPort = 0;
+        unsigned short serverHttpsPort = ([serverInfoResp getIntTag:TAG_HTTPS_PORT value:&parsedPort] && parsedPort > 0)
+            ? (unsigned short)parsedPort
+            : 47984;
+        BOOL isCaTrusted = [TemporaryHost isCaTrustedServerId:[_httpManager expectedServerId]];
+        if ([_httpManager httpsPort] == 0) {
+            [_httpManager setHttpsPort:serverHttpsPort];
+        } else if (isCaTrusted && [_httpManager httpsPort] != serverHttpsPort) {
+            Log(LOG_W, @"Unexpected HttpsPort change for CA-trusted host during pairing (%u -> %u)",
+                [_httpManager httpsPort], serverHttpsPort);
+            [self dispatchToCallback:^(id<PairCallback> callback) {
+                [callback pairFailed:@"Server HTTPS port changed unexpectedly"];
+            }];
+            return;
+        } else if (!isCaTrusted && [_httpManager httpsPort] != serverHttpsPort) {
+            [_httpManager setHttpsPort:serverHttpsPort];
+        }
         if (![[serverInfoResp getStringTag:@"PairStatus"] isEqual:@"1"]) {
             NSString* appversion = [serverInfoResp getStringTag:@"appversion"];
             if (appversion == nil || [appversion length] == 0) {
-                [_callback pairFailed:@"Missing XML element"];
+                [self dispatchToCallback:^(id<PairCallback> callback) {
+                    [callback pairFailed:@"Missing XML element"];
+                }];
+                return;
+            }
+            NSString* PIN = [self generatePIN];
+            if (PIN == nil) {
+                [self dispatchToCallback:^(id<PairCallback> callback) {
+                    [callback pairFailed:@"Failed to generate PIN"];
+                }];
+                return;
+            }
+            [self dispatchToCallback:^(id<PairCallback> callback) {
+                [callback startPairing:PIN];
+            }];
+            if (self.isCancelled) {
                 return;
             }
             [self initiatePairWithPin:PIN forAppVersion:appversion withState:[serverInfoResp getStringTag:@"state"]];
         } else {
-            [_callback alreadyPaired];
+            TemporaryHost* host = _host;
+            [self dispatchToCallback:^(id<PairCallback> callback) {
+                [callback alreadyPairedForHost:host];
+            }];
         }
     }
     else {
-        [_callback pairFailed:serverInfoResp.statusMessage];
+        NSString* statusMessage = serverInfoResp.statusMessage;
+        [self dispatchToCallback:^(id<PairCallback> callback) {
+            [callback pairFailed:statusMessage];
+        }];
     }
 }
 
@@ -62,7 +129,9 @@
         [[UIApplication sharedApplication] endBackgroundTask:bgId];
     }
     
-    [_callback pairFailed:errorMsg];
+    [self dispatchToCallback:^(id<PairCallback> callback) {
+        [callback pairFailed:errorMsg];
+    }];
 }
 
 - (void) finishPairing:(UIBackgroundTaskIdentifier)bgId withSuccess:(NSData*)derCertBytes {
@@ -70,7 +139,10 @@
         [[UIApplication sharedApplication] endBackgroundTask:bgId];
     }
     
-    [_callback pairSuccessful:derCertBytes];
+    TemporaryHost* host = _host;
+    [self dispatchToCallback:^(id<PairCallback> callback) {
+        [callback pairSuccessful:derCertBytes forHost:host];
+    }];
 }
 
 // All codepaths must call finishPairing exactly once before returning!
@@ -106,6 +178,10 @@
 
     [_httpManager setUseTrueUid:(state != nil && ![state containsString:@"MJOLNIR"])];
 
+    NSString* expectedServerId = [_httpManager expectedServerId];
+    NSString* serverAddress = [_httpManager hostAddress];
+    BOOL isCaTrusted = [TemporaryHost isCaTrustedServerId:expectedServerId];
+
     PAIRING_CONFIG config = { 0 };
     config.pin = [PIN UTF8String];
     config.clientCertPem = [clientCertPem UTF8String];
@@ -113,6 +189,11 @@
     config.uniqueId = [[_httpManager uniqueId] UTF8String];
     config.clientDeviceName = [encodedDeviceName UTF8String];
     config.appVersion = [appVersion UTF8String];
+    if (expectedServerId.length > 0) {
+        config.expectedServerId = [expectedServerId UTF8String];
+        config.serverAddress = [serverAddress UTF8String];
+        config.httpsPort = [_httpManager httpsPort];
+    }
 
     PPAIRING_CONTEXT ctx = LiAllocatePairingContext(&config);
     if (ctx == NULL) {
@@ -121,11 +202,11 @@
     }
 
     NSData* prevBody = nil;
-    NSData* unverifiedServerCert = nil;
+    NSData* pinnedServerCert = nil;
     NSString* transportError = nil;
     int status = LI_PS_FAILED;
 
-    while (true) {
+    while (!self.isCancelled) {
         PHTTP_REQUEST_DATA req = NULL;
         const uint8_t* prevBodyPtr = prevBody != nil && [prevBody length] > 0 ? (const uint8_t*)[prevBody bytes] : NULL;
         status = LiNextPairingStep(ctx, &req, prevBodyPtr, prevBody != nil ? (size_t)[prevBody length] : 0);
@@ -138,26 +219,30 @@
 
         prevBody = nil;
 
-        if (req->unverifiedCertPem != NULL) {
-            NSData* certPemData = [NSData dataWithBytes:req->unverifiedCertPem length:strlen(req->unverifiedCertPem)];
-            unverifiedServerCert = [CryptoManager pemToDer:certPemData];
-            if (unverifiedServerCert == nil) {
-                Log(LOG_E, @"Failed to parse plaincert");
-                if (transportError == nil) {
-                    transportError = @"Server certificate invalid";
+        if (req->useHttps) {
+            if (req->unverifiedCertPem != NULL) {
+                NSData* certPemData = [NSData dataWithBytes:req->unverifiedCertPem length:strlen(req->unverifiedCertPem)];
+                pinnedServerCert = [CryptoManager pemToDer:certPemData];
+                if (pinnedServerCert == nil) {
+                    Log(LOG_E, @"Failed to parse plaincert");
+                    if (transportError == nil) {
+                        transportError = @"Server certificate invalid";
+                    }
+                    LiFreeHttpRequestData(req);
+                    continue;
                 }
-                LiFreeHttpRequestData(req);
-                continue;
+            } else {
+                if (!isCaTrusted) {
+                    Log(LOG_E, @"Missing unverified server certificate for HTTPS pairing request");
+                    if (transportError == nil) {
+                        transportError = @"Server certificate missing";
+                    }
+                    LiFreeHttpRequestData(req);
+                    continue;
+                }
+                // CA-issued cert: pass nil so HttpManager enforces full OS CA and hostname validation.
+                pinnedServerCert = nil;
             }
-        }
-
-        if (req->useHttps && unverifiedServerCert == nil) {
-            Log(LOG_E, @"Missing unverified server certificate for HTTPS pairing request");
-            if (transportError == nil) {
-                transportError = @"Server certificate missing";
-            }
-            LiFreeHttpRequestData(req);
-            continue;
         }
 
         NSString* path = req->path != NULL ? [NSString stringWithUTF8String:req->path] : nil;
@@ -175,7 +260,7 @@
                                                           postBody:postBody
                                                        contentType:contentType
                                                          timeoutMs:timeoutMs
-                                                        pinnedCert:(useHttps ? unverifiedServerCert : nil)
+                                                        pinnedCert:(useHttps ? pinnedServerCert : nil)
                                                              error:&reqError];
         if (respData == nil) {
             if (transportError == nil && reqError != nil) {
@@ -184,18 +269,32 @@
             continue;
         }
 
+        if (self.isCancelled) {
+            break;
+        }
+
         prevBody = respData;
     }
 
     LiFreePairingContext(ctx);
 
+    if (self.isCancelled) {
+        if (bgId != UIBackgroundTaskInvalid) {
+            [[UIApplication sharedApplication] endBackgroundTask:bgId];
+        }
+        return;
+    }
+
     switch (status) {
         case LI_PS_OK:
-            if (unverifiedServerCert == nil) {
+            if (!isCaTrusted && pinnedServerCert == nil) {
                 [self finishPairing:bgId withError:@"Server certificate missing"];
             } else {
-                [self finishPairing:bgId withSuccess:unverifiedServerCert];
+                [self finishPairing:bgId withSuccess:pinnedServerCert];
             }
+            break;
+        case LI_PS_SERVER_ID_MISMATCH:
+            [self finishPairing:bgId withError:@"Server identity mismatch during pairing"];
             break;
         case LI_PS_INCORRECT_PIN:
             [self finishPairing:bgId withError:@"Incorrect PIN"];

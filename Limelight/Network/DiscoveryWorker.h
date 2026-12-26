@@ -8,9 +8,12 @@
 
 #import "TemporaryHost.h"
 
+@class DiscoveryManager;
+
 @interface DiscoveryWorker : NSOperation
 
 - (id) initWithHost:(TemporaryHost*)host;
+- (id) initWithHost:(TemporaryHost*)host discoveryManager:(DiscoveryManager*)discoveryManager;
 - (void) discoverHost;
 - (TemporaryHost*) getHost;
 

@@ -1,3 +1,4 @@
+import hashlib
 import os
 import stat
 import sys
@@ -8,8 +9,17 @@ import shutil
 
 ORGANIZATION = "moonlight-stream"
 PREBUILT_REPO = "moonlight-mobile-deps"
-TAG = "v3"
+TAG = "v4"
 ASSET_NAME = "moonlight-apple-deps.zip"
+ASSET_SHA256 = "977ad42fa611ee7556b742b1c6aa7e4661a8b4fa8ddcb076e231806f9c9e8e27"
+
+
+def compute_sha256(file_path):
+    sha256 = hashlib.sha256()
+    with open(file_path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            sha256.update(chunk)
+    return sha256.hexdigest()
 
 
 def extract_zip(archive_path, target_dir):
@@ -53,6 +63,12 @@ def download_and_extract():
                 shutil.copyfileobj(response, out_file, length=1024 * 1024)
         except Exception as e:
             print(f"Download failed: {e}", flush=True)
+            sys.exit(1)
+
+        print(f"Verifying {ASSET_NAME}...", flush=True)
+        actual_hash = compute_sha256(archive_path)
+        if actual_hash.lower() != ASSET_SHA256.lower():
+            print(f"Error: SHA256 mismatch for {ASSET_NAME}: expected {ASSET_SHA256.lower()}, got {actual_hash.lower()}", flush=True)
             sys.exit(1)
 
         if os.path.exists(target_dir):

@@ -29,6 +29,7 @@ enum {
     CGSize _lastWindowSize;
     UIEdgeInsets _lastWindowSafeAreaInsets;
     CGFloat _lastWindowNativeScale;
+    NSMutableArray<NSNumber*>* _codecSegmentValues;
 }
 
 @dynamic overrideUserInterfaceStyle;
@@ -291,33 +292,24 @@ static const int bitrateTable[] = {
     }
 
     // Disable codec selector segments for unsupported codecs
+    _codecSegmentValues = [@[@(CODEC_PREF_H264), @(CODEC_PREF_HEVC), @(CODEC_PREF_AV1), @(CODEC_PREF_AUTO)] mutableCopy];
     if (!VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)) {
         [self.codecSelector removeSegmentAtIndex:2 animated:NO];
+        [_codecSegmentValues removeObjectAtIndex:2];
     }
     if (!VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)) {
         [self.codecSelector removeSegmentAtIndex:1 animated:NO];
+        [_codecSegmentValues removeObjectAtIndex:1];
 
         // Only enable the 4K option for "recent" devices. We'll judge that by whether
         // they support HEVC decoding (A9 or later).
         [self.resolutionSelector setEnabled:NO forSegmentAtIndex:3];
     }
-    switch (currentSettings.preferredCodec) {
-        case CODEC_PREF_AUTO:
-            [self.codecSelector setSelectedSegmentIndex:self.codecSelector.numberOfSegments - 1];
-            break;
-            
-        case CODEC_PREF_AV1:
-            [self.codecSelector setSelectedSegmentIndex:2];
-            break;
-            
-        case CODEC_PREF_HEVC:
-            [self.codecSelector setSelectedSegmentIndex:1];
-            break;
-            
-        case CODEC_PREF_H264:
-            [self.codecSelector setSelectedSegmentIndex:0];
-            break;
+    NSUInteger codecSegmentIndex = [_codecSegmentValues indexOfObject:@(currentSettings.preferredCodec)];
+    if (codecSegmentIndex == NSNotFound) {
+        codecSegmentIndex = self.codecSelector.numberOfSegments - 1;
     }
+    [self.codecSelector setSelectedSegmentIndex:codecSegmentIndex];
     
     if (!VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC) || !(AVPlayer.availableHDRModes & AVPlayerHDRModeHDR10)) {
         [self.hdrSelector removeAllSegments];
@@ -569,25 +561,11 @@ static const int bitrateTable[] = {
 }
 
 - (uint32_t) getChosenCodecPreference {
-    // Auto is always the last segment
-    if (self.codecSelector.selectedSegmentIndex == self.codecSelector.numberOfSegments - 1) {
-        return CODEC_PREF_AUTO;
+    NSInteger selectedIndex = self.codecSelector.selectedSegmentIndex;
+    if (selectedIndex >= 0 && (NSUInteger)selectedIndex < _codecSegmentValues.count) {
+        return [_codecSegmentValues[selectedIndex] unsignedIntValue];
     }
-    else {
-        switch (self.codecSelector.selectedSegmentIndex) {
-            case 0:
-                return CODEC_PREF_H264;
-                
-            case 1:
-                return CODEC_PREF_HEVC;
-                
-            case 2:
-                return CODEC_PREF_AV1;
-                
-            default:
-                abort();
-        }
-    }
+    return CODEC_PREF_AUTO;
 }
 
 - (NSInteger) getChosenStreamHeight {

@@ -38,33 +38,39 @@ static NSString* NV_SERVICE_TYPE = @"_nvstream._tcp";
 }
 
 - (void) searchForHosts {
-    if (scanActive) {
-        return;
-    }
-    
-    Log(LOG_I, @"Starting mDNS discovery");
-    scanActive = TRUE;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self->scanActive) {
+            return;
+        }
+        
+        Log(LOG_I, @"Starting mDNS discovery");
+        self->scanActive = TRUE;
 
-    if (!timerPending) {
-        timerPending = TRUE;
+        if (!self->timerPending) {
+            self->timerPending = TRUE;
 
-        // Just invoke the timer callback to save a little code
-        [self startSearchTimerCallback:nil];
-    }
+            // Just invoke the timer callback to save a little code
+            [self startSearchTimerCallback:nil];
+        }
+    });
 }
 
 - (void) stopSearching {
-    if (!scanActive) {
-        return;
-    }
-    
-    Log(LOG_I, @"Stopping mDNS discovery");
-    scanActive = FALSE;
-    [mDNSBrowser stop];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!self->scanActive) {
+            return;
+        }
+        
+        Log(LOG_I, @"Stopping mDNS discovery");
+        self->scanActive = FALSE;
+        [self->mDNSBrowser stop];
+    });
 }
 
 - (void) forgetHosts {
-    [services removeAllObjects];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self->services removeAllObjects];
+    });
 }
 
 + (NSString*)sockAddrToString:(NSData*)addrData {
@@ -91,7 +97,7 @@ static NSString* NV_SERVICE_TYPE = @"_nvstream._tcp";
 
 + (BOOL)isAddress:(uint8_t*)address inSubnet:(uint8_t*)subnet netmask:(int)bits {
     for (int i = 0; i < bits; i++) {
-        uint8_t mask = 1 << (i % 8);
+        uint8_t mask = 0x80 >> (i % 8);
         if ((address[i / 8] & mask) != (subnet[i / 8] & mask)) {
             return NO;
         }
@@ -148,7 +154,7 @@ static NSString* NV_SERVICE_TYPE = @"_nvstream._tcp";
         }
         
         uint8_t* addrBytes = sin6->sin6_addr.s6_addr;
-        uint8_t prefix[2];
+        uint8_t prefix[4];
         
         // 2002::/16
         prefix[0] = 0x20;
@@ -161,6 +167,8 @@ static NSString* NV_SERVICE_TYPE = @"_nvstream._tcp";
         // 2001::/32
         prefix[0] = 0x20;
         prefix[1] = 0x01;
+        prefix[2] = 0x00;
+        prefix[3] = 0x00;
         if ([MDNSManager isAddress:addrBytes inSubnet:prefix netmask:32]) {
             Log(LOG_I, @"Ignoring Teredo address: %@", [MDNSManager sockAddrToString:addrData]);
             continue;

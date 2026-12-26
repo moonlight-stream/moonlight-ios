@@ -31,5 +31,6 @@
 @property BOOL multiController;
 @property BOOL useFramePacing;
 @property NSData* serverCert;
+@property NSString* serverId;
 
 @end

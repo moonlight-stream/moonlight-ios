@@ -27,5 +27,18 @@
 - (void) pauseDiscoveryForHost:(TemporaryHost *)host;
 - (void) resumeDiscoveryForHost:(TemporaryHost *)host;
 - (void) discoverHost:(NSString*)hostAddress withCallback:(void (^)(TemporaryHost*, NSString*))callback;
+- (TemporaryHost*) findHostByServerId:(NSString*)serverId;
+- (TemporaryHost*) findMatchingLegacyHost:(NSString*)legacyUniqueId
+                                  address:(NSString*)address
+                                httpsPort:(unsigned short)httpsPort
+                         verifiedServerId:(NSString*)verifiedServerId;
+- (BOOL) commitPolledHost:(TemporaryHost*)host
+                  address:(NSString*)address
+                 response:(id)response
+        verifiedHttpsPort:(unsigned short)verifiedHttpsPort
+         snapshotServerId:(NSString*)snapshotServerId
+       snapshotServerCert:(NSData*)snapshotServerCert
+         migratedServerId:(NSString*)migratedServerId
+        renewedServerCert:(NSData*)renewedServerCert;
 
 @end

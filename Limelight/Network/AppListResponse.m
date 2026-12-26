@@ -29,7 +29,12 @@ static const char* TAG_APP_INSTALL_PATH = "AppInstallPath";
 }
 
 - (void) parseData {
-    xmlDocPtr docPtr = xmlParseMemory([self.data bytes], (int)[self.data length]);
+    if (self.data.length == 0 || self.data.length > INT_MAX) {
+        Log(LOG_W, @"Invalid XML data length: %lu", (unsigned long)self.data.length);
+        return;
+    }
+    xmlDocPtr docPtr = xmlReadMemory([self.data bytes], (int)[self.data length], NULL, NULL,
+                                     XML_PARSE_NONET | XML_PARSE_NOERROR | XML_PARSE_NOWARNING);
     if (docPtr == NULL) {
         Log(LOG_W, @"An error occured trying to parse xml.");
         return;
@@ -64,13 +69,17 @@ static const char* TAG_APP_INSTALL_PATH = "AppInstallPath";
     
     while (node != NULL) {
         //Log(LOG_D, @"node: %s", node->name);
-        if (!xmlStrcmp(node->name, (xmlChar*)TAG_APP)) {
+        if (node->type == XML_ELEMENT_NODE && !xmlStrcmp(node->name, (xmlChar*)TAG_APP)) {
             xmlNodePtr appInfoNode = node->xmlChildrenNode;
             NSString* appName = @"";
             NSString* appId = nil;
             NSString* hdrSupported = @"0";
             NSString* appInstallPath = nil;
             while (appInfoNode != NULL) {
+                if (appInfoNode->type != XML_ELEMENT_NODE) {
+                    appInfoNode = appInfoNode->next;
+                    continue;
+                }
                 if (!xmlStrcmp(appInfoNode->name, (xmlChar*)TAG_APP_TITLE)) {
                     xmlChar* nodeVal = xmlNodeListGetString(docPtr, appInfoNode->xmlChildrenNode, 1);
                     if (nodeVal != NULL) {

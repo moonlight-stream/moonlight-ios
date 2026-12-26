@@ -7,6 +7,7 @@
 //
 
 #import "DataManager.h"
+#import "CryptoManager.h"
 #import "TemporaryApp.h"
 #import "TemporarySettings.h"
 
@@ -77,11 +78,14 @@
     }];
 }
 
-- (void) updateHost:(TemporaryHost *)host {
+- (void) updateHost:(TemporaryHost *)host createIfMissing:(BOOL)createIfMissing {
     [_managedObjectContext performBlockAndWait:^{
-        // Add a new persistent managed object if one doesn't exist
+        // Add a new persistent managed object if one doesn't exist (and allowed)
         Host* parent = [self getHostForTemporaryHost:host withHostRecords:[self fetchRecords:@"Host"]];
         if (parent == nil) {
+            if (!createIfMissing) {
+                return;
+            }
             NSEntityDescription* entity = [NSEntityDescription entityForName:@"Host" inManagedObjectContext:self->_managedObjectContext];
             parent = [[Host alloc] initWithEntity:entity insertIntoManagedObjectContext:self->_managedObjectContext];
         }
@@ -91,6 +95,14 @@
         
         [self saveData];
     }];
+}
+
+- (void) updateHost:(TemporaryHost *)host {
+    [self updateHost:host createIfMissing:YES];
+}
+
+- (void) updateExistingHost:(TemporaryHost *)host {
+    [self updateHost:host createIfMissing:NO];
 }
 
 - (void) updateAppsForExistingHost:(TemporaryHost *)host {
@@ -180,9 +192,36 @@
     
     [_managedObjectContext performBlockAndWait:^{
         NSArray *hosts = [self fetchRecords:@"Host"];
+        BOOL migratedAnyOffline = NO;
+        NSMutableSet *claimedServerIds = [[NSMutableSet alloc] init];
         
         for (Host* host in hosts) {
+            if (host.serverId.length > 0) {
+                [claimedServerIds addObject:host.serverId];
+            }
+        }
+        
+        for (Host* host in hosts) {
+            if (host.serverId.length == 0 && host.serverCert.length > 0) {
+                // Eagerly migrate single self-signed pinned certificates offline.
+                // CA-issued certificates and unpaired hosts will be migrated lazily when next online.
+                NSString* computedId = [CryptoManager computeSelfSignedServerIdFromDerCert:host.serverCert];
+                if (computedId.length > 0) {
+                    if (![claimedServerIds containsObject:computedId]) {
+                        host.serverId = computedId;
+                        [claimedServerIds addObject:computedId];
+                        migratedAnyOffline = YES;
+                        Log(LOG_I, @"Migrated host %@ offline to server ID %@", host.name, computedId);
+                    } else {
+                        Log(LOG_W, @"Skipping duplicate offline migration for %@ with server ID %@", host.name, computedId);
+                    }
+                }
+            }
             [tempHosts addObject:[[TemporaryHost alloc] initFromHost:host]];
+        }
+        
+        if (migratedAnyOffline) {
+            [self saveData];
         }
     }];
     
@@ -191,9 +230,20 @@
 
 // Only call from within performBlockAndWait!!!
 - (Host*) getHostForTemporaryHost:(TemporaryHost*)tempHost withHostRecords:(NSArray*)hosts {
-    for (Host* host in hosts) {
-        if ([tempHost.uuid isEqualToString:host.uuid]) {
-            return host;
+    if (tempHost.serverId.length > 0) {
+        for (Host* host in hosts) {
+            if ([tempHost.serverId isEqualToString:host.serverId]) {
+                return host;
+            }
+        }
+    }
+    
+    if (tempHost.uuid.length > 0) {
+        for (Host* host in hosts) {
+            if ([tempHost.uuid isEqualToString:host.uuid] &&
+                (host.serverId.length == 0 || tempHost.serverId.length == 0 || [host.serverId isEqualToString:tempHost.serverId])) {
+                return host;
+            }
         }
     }
     
@@ -203,8 +253,19 @@
 // Only call from within performBlockAndWait!!!
 - (App*) getAppForTemporaryApp:(TemporaryApp*)tempApp withAppRecords:(NSArray*)apps {
     for (App* app in apps) {
-        if ([app.id isEqualToString:tempApp.id] &&
-            [app.host.uuid isEqualToString:tempApp.host.uuid]) {
+        if (![app.id isEqualToString:tempApp.id]) {
+            continue;
+        }
+        
+        BOOL hostMatches = NO;
+        if (app.host.serverId.length > 0 && tempApp.host.serverId.length > 0) {
+            hostMatches = [app.host.serverId isEqualToString:tempApp.host.serverId];
+        } else if (app.host.uuid.length > 0 && tempApp.host.uuid.length > 0 &&
+                   (app.host.serverId.length == 0 || tempApp.host.serverId.length == 0)) {
+            hostMatches = [app.host.uuid isEqualToString:tempApp.host.uuid];
+        }
+        
+        if (hostMatches) {
             return app;
         }
     }

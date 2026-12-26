@@ -39,6 +39,10 @@ static const int dynamicPorts[NUM_DYNAMIC_PORTS] = {
 
 + (void) wakeHost:(TemporaryHost*)host {
     NSData* wolPayload = [WakeOnLanManager createPayload:host];
+    if (wolPayload == nil) {
+        Log(LOG_E, @"Failed to construct WOL payload for host %@ (invalid MAC: %@)", host.name, host.mac);
+        return;
+    }
     
     for (int i = 0; i < 5; i++) {
         NSString* address;
@@ -63,6 +67,9 @@ static const int dynamicPorts[NUM_DYNAMIC_PORTS] = {
         // Get the raw address and base port from the address+port string
         NSString* rawAddress = [Utils addressPortStringToAddress:address];
         unsigned short basePort = [Utils addressPortStringToPort:address];
+        if (rawAddress.length == 0) {
+            continue;
+        }
         
         memset(&hints, 0, sizeof(hints));
         hints.ai_family = AF_UNSPEC;
@@ -125,6 +132,11 @@ static const int dynamicPorts[NUM_DYNAMIC_PORTS] = {
 }
 
 + (NSData*) createPayload:(TemporaryHost*)host {
+    NSData* macAddress = [self macStringToBytes:host.mac];
+    if (macAddress.length != 6) {
+        return nil;
+    }
+
     NSMutableData* payload = [[NSMutableData alloc] initWithCapacity:102];
     
     // 6 bytes of FF
@@ -133,8 +145,7 @@ static const int dynamicPorts[NUM_DYNAMIC_PORTS] = {
         [payload appendBytes:&header length:1];
     }
     
-    // 16 repitiions of MAC address
-    NSData* macAddress = [self macStringToBytes:host.mac];
+    // 16 repetitions of MAC address
     for (int j = 0; j < 16; j++) {
         [payload appendData:macAddress];
     }
@@ -145,7 +156,8 @@ static const int dynamicPorts[NUM_DYNAMIC_PORTS] = {
 + (NSData*) macStringToBytes:(NSString*)mac {
     NSString* macString = [mac stringByReplacingOccurrencesOfString:@":" withString:@""];
     Log(LOG_D, @"MAC: %@", macString);
-    return [Utils hexToBytes:macString];
+    NSData* macBytes = [Utils hexToBytes:macString];
+    return macBytes.length == 6 ? macBytes : nil;
 }
 
 @end

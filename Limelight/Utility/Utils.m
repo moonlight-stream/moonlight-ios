@@ -22,21 +22,40 @@
     return randomData;
 }
 
+static int hexNibbleValue(char c) {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
 + (NSData*) hexToBytes:(NSString*) hex {
-    unsigned long len = [hex length];
-    NSMutableData* data = [NSMutableData dataWithCapacity:len / 2];
-    char byteChars[3] = {'\0','\0','\0'};
-    unsigned long wholeByte;
-    
     const char *chars = [hex UTF8String];
-    int i = 0;
-    while (i < len) {
-        byteChars[0] = chars[i++];
-        byteChars[1] = chars[i++];
-        wholeByte = strtoul(byteChars, NULL, 16);
+    if (chars == NULL) {
+        return nil;
+    }
+    size_t byteLen = strlen(chars);
+    if ((byteLen % 2) != 0) {
+        return nil;
+    }
+
+    NSMutableData* data = [NSMutableData dataWithCapacity:byteLen / 2];
+    for (size_t i = 0; i < byteLen; i += 2) {
+        int hi = hexNibbleValue(chars[i]);
+        int lo = hexNibbleValue(chars[i + 1]);
+        if (hi < 0 || lo < 0) {
+            return nil;
+        }
+        uint8_t wholeByte = (uint8_t)((hi << 4) | lo);
         [data appendBytes:&wholeByte length:1];
     }
-    
+
     return data;
 }
 
@@ -76,6 +95,16 @@
         [Utils launchUrl:@"https://github.com/moonlight-stream/moonlight-docs/wiki/Troubleshooting"];
     }]];
 #endif
+}
+
++ (BOOL) isValidIpAddress:(NSString*)address {
+    const char* cStr = [address UTF8String];
+    if (cStr == NULL) {
+        return NO;
+    }
+    struct in_addr addr4;
+    struct in6_addr addr6;
+    return inet_pton(AF_INET, cStr, &addr4) == 1 || inet_pton(AF_INET6, cStr, &addr6) == 1;
 }
 
 + (BOOL) parseAddressPortString:(NSString*)addressPort address:(NSRange*)address port:(NSRange*)port {
@@ -136,6 +165,9 @@
 }
 
 + (NSString*) addressAndPortToAddressPortString:(NSString*)address port:(unsigned short)port {
+    if (address == nil) {
+        return nil;
+    }
     if ([address containsString:@":"]) {
         // IPv6 addresses require escaping
         return [NSString stringWithFormat:@"[%@]:%u", address, port];

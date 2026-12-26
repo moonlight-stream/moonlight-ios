@@ -19,6 +19,8 @@
 @property (atomic) BOOL isNvidiaServerSoftware;
 
 @property (atomic, nullable, retain) NSData *serverCert;
+@property (atomic, nullable, retain) NSString *serverId;
+@property (atomic, nullable, retain) NSString *legacyUniqueId;
 @property (atomic, nullable, retain) NSString *address;
 @property (atomic, nullable, retain) NSString *externalAddress;
 @property (atomic, nullable, retain) NSString *localAddress;
@@ -31,6 +33,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (atomic, retain) NSString *name;
 @property (atomic, retain) NSString *uuid;
 @property (atomic, retain) NSSet *appList;
+
++ (BOOL) isCaTrustedServerId:(nullable NSString*)serverId;
+- (BOOL) isCaTrustedIdentity;
 
 - (id) initFromHost:(Host*)host;
 

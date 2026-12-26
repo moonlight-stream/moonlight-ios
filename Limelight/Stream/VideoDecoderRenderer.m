@@ -207,7 +207,7 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
     }
 }
 
-- (NSData*)getAv1CodecConfigurationBox:(NSData*)frameData  {
+- (NSData*)getAv1CodecConfigurationBox:(const CodedBitstreamFragment*)cbsFrag {
     AVIOContext* ioctx = NULL;
     int err;
     
@@ -217,8 +217,11 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
         return nil;
     }
 
-    // Submit the IDR frame to write the av1C blob
-    err = ff_isom_write_av1c(ioctx, (uint8_t*)frameData.bytes, (int)frameData.length, 1);
+    // Submit the IDR frame to write the av1C blob.
+    //
+    // NB: ff_isom_write_av1c() requires AV_INPUT_BUFFER_PADDING_SIZE zeroed trailing bytes,
+    // which ff_cbs_read_packet() allocates for cbsFrag->data when pkt->buf is NULL.
+    err = ff_isom_write_av1c(ioctx, cbsFrag->data, (int)cbsFrag->data_size, 1);
     if (err < 0) {
         Log(LOG_E, @"ff_isom_write_av1c() failed: %d", err);
         // Fall-through to close and free buffer
@@ -391,19 +394,32 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
             break;
     }
     
-    if (contentLightLevelInfo) {
-        SET_EXTENSION(kCMFormatDescriptionExtension_ContentLightLevelInfo, contentLightLevelInfo);
+    NSData *cll, *mdcv;
+    @synchronized (self) {
+        cll = contentLightLevelInfo;
+        mdcv = masteringDisplayColorVolume;
     }
     
-    if (masteringDisplayColorVolume) {
-        SET_EXTENSION(kCMFormatDescriptionExtension_MasteringDisplayColorVolume, masteringDisplayColorVolume);
+    if (cll) {
+        SET_EXTENSION(kCMFormatDescriptionExtension_ContentLightLevelInfo, cll);
+    }
+    
+    if (mdcv) {
+        SET_EXTENSION(kCMFormatDescriptionExtension_MasteringDisplayColorVolume, mdcv);
+    }
+    
+    NSData* av1cData = [self getAv1CodecConfigurationBox:&cbsFrag];
+    if (av1cData == nil) {
+        ff_cbs_fragment_free(&cbsFrag);
+        ff_cbs_close(&cbsCtx);
+        return nil;
     }
     
     // Referenced the VP9 code in Chrome that performs a similar function
     // https://source.chromium.org/chromium/chromium/src/+/main:media/gpu/mac/vt_config_util.mm;drc=977dc02c431b4979e34c7792bc3d646f649dacb4;l=155
     extensions[(__bridge NSString*)kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms] =
     @{
-        @"av1C" : [self getAv1CodecConfigurationBox:frameData],
+        @"av1C" : av1cData,
     };
     extensions[@"BitsPerComponent"] = @(bitstreamCtx->bit_depth);
     
@@ -498,12 +514,18 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
             
             NSMutableDictionary* videoFormatParams = [[NSMutableDictionary alloc] init];
             
-            if (contentLightLevelInfo) {
-                [videoFormatParams setObject:contentLightLevelInfo forKey:(__bridge NSString*)kCMFormatDescriptionExtension_ContentLightLevelInfo];
+            NSData *cll, *mdcv;
+            @synchronized (self) {
+                cll = contentLightLevelInfo;
+                mdcv = masteringDisplayColorVolume;
             }
             
-            if (masteringDisplayColorVolume) {
-                [videoFormatParams setObject:masteringDisplayColorVolume forKey:(__bridge NSString*)kCMFormatDescriptionExtension_MasteringDisplayColorVolume];
+            if (cll) {
+                [videoFormatParams setObject:cll forKey:(__bridge NSString*)kCMFormatDescriptionExtension_ContentLightLevelInfo];
+            }
+            
+            if (mdcv) {
+                [videoFormatParams setObject:mdcv forKey:(__bridge NSString*)kCMFormatDescriptionExtension_MasteringDisplayColorVolume];
             }
             
             status = CMVideoFormatDescriptionCreateFromHEVCParameterSets(kCFAllocatorDefault,
@@ -669,14 +691,20 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
         mdcv.luminance_min = __builtin_bswap32(hdrMetadata.minDisplayLuminance);
 
         NSData* newMdcv = [NSData dataWithBytes:&mdcv length:sizeof(mdcv)];
-        if (masteringDisplayColorVolume == nil || ![newMdcv isEqualToData:masteringDisplayColorVolume]) {
-            masteringDisplayColorVolume = newMdcv;
-            metadataChanged = YES;
+        @synchronized (self) {
+            if (masteringDisplayColorVolume == nil || ![newMdcv isEqualToData:masteringDisplayColorVolume]) {
+                masteringDisplayColorVolume = newMdcv;
+                metadataChanged = YES;
+            }
         }
     }
-    else if (masteringDisplayColorVolume != nil) {
-        masteringDisplayColorVolume = nil;
-        metadataChanged = YES;
+    else {
+        @synchronized (self) {
+            if (masteringDisplayColorVolume != nil) {
+                masteringDisplayColorVolume = nil;
+                metadataChanged = YES;
+            }
+        }
     }
     
     if (hasMetadata && hdrMetadata.maxContentLightLevel != 0 && hdrMetadata.maxFrameAverageLightLevel != 0) {
@@ -690,14 +718,20 @@ int DrSubmitDecodeUnit(PDECODE_UNIT decodeUnit);
         cll.max_frame_average_light_level = __builtin_bswap16(hdrMetadata.maxFrameAverageLightLevel);
 
         NSData* newCll = [NSData dataWithBytes:&cll length:sizeof(cll)];
-        if (contentLightLevelInfo == nil || ![newCll isEqualToData:contentLightLevelInfo]) {
-            contentLightLevelInfo = newCll;
-            metadataChanged = YES;
+        @synchronized (self) {
+            if (contentLightLevelInfo == nil || ![newCll isEqualToData:contentLightLevelInfo]) {
+                contentLightLevelInfo = newCll;
+                metadataChanged = YES;
+            }
         }
     }
-    else if (contentLightLevelInfo != nil) {
-        contentLightLevelInfo = nil;
-        metadataChanged = YES;
+    else {
+        @synchronized (self) {
+            if (contentLightLevelInfo != nil) {
+                contentLightLevelInfo = nil;
+                metadataChanged = YES;
+            }
+        }
     }
     
     // If the metadata changed, request an IDR frame to re-create the CMVideoFormatDescription

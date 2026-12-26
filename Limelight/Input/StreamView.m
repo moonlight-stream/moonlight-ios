@@ -35,7 +35,7 @@
     
     UIResponder* touchHandler;
     
-    id<UserInteractionDelegate> interactionDelegate;
+    __weak id<UserInteractionDelegate> interactionDelegate;
     __weak ControllerSupport* controllerSupport;
     NSTimer* interactionTimer;
     BOOL hasUserInteracted;
@@ -65,6 +65,10 @@
     [keyInputField setAutocorrectionType:UITextAutocorrectionTypeNo];
     [keyInputField setAutocapitalizationType:UITextAutocapitalizationTypeNone];
     [keyInputField setSpellCheckingType:UITextSpellCheckingTypeNo];
+    [keyInputField setSmartDashesType:UITextSmartDashesTypeNo];
+    [keyInputField setSmartQuotesType:UITextSmartQuotesTypeNo];
+    [keyInputField setSmartInsertDeleteType:UITextSmartInsertDeleteTypeNo];
+    [keyInputField setInlinePredictionType:UITextInlinePredictionTypeNo];
     [self addSubview:keyInputField];
     
 #if TARGET_OS_TV
@@ -495,7 +499,9 @@
         if ([GCMouse current] != nil &&
             ([UIDevice currentDevice].userInterfaceIdiom != UIUserInterfaceIdiomPhone ||
              [controllerSupport hasReceivedMouseButtonEvents])) {
-            // We'll handle this with GCMouse. Do nothing here.
+            // We'll handle this with GCMouse. Clear any prior UIKit button state
+            // so lastMouseButtonMask doesn't remain stale if GCMouse disconnects.
+            lastMouseButtonMask = 0;
             return YES;
         }
         
