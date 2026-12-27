@@ -363,7 +363,7 @@
             _config.height,
             stats.totalFrames / interval,
             [connection getActiveCodecName],
-            stats.networkDroppedFrames / interval,
+            (float)stats.networkDroppedFrames / stats.totalFrames * 100,
             latencyString,
             hostProcessingString];
 }
