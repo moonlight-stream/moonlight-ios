@@ -21,6 +21,6 @@
 - (void)stop;
 - (void)setHdrMode:(BOOL)enabled;
 
-- (int)submitDecodeBuffer:(unsigned char *)data length:(int)length bufferType:(int)bufferType decodeUnit:(PDECODE_UNIT)du;
+- (int)submitDecodeUnit:(PDECODE_UNIT)du;
 
 @end
