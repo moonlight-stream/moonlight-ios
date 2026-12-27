@@ -255,48 +255,27 @@
         *outRenewedCert = nil;
     }
 
-    if ([self isCancelled]) {
-        if (outError != NULL) {
-            *outError = [HttpManager cancelledError];
-        }
-        return nil;
-    }
-
-    _isRawRequest = isRawRequest;
-    _requestPinnedCert = pinnedCert;
-    _renewedServerCert = nil;
-    _requestCertMismatch = NO;
-    _requestMaxResponseSize = [HttpManager maxResponseSizeForRequest:urlRequest];
-    _requestData = nil;
-    _requestError = nil;
-    _requestLock = dispatch_semaphore_create(0);
-
-    NSURLSession* urlSession = [NSURLSession sessionWithConfiguration:sessionConfig delegate:self delegateQueue:nil];
-    NSURLSessionDataTask* task = [urlSession dataTaskWithRequest:urlRequest];
-
-    BOOL cancelled = NO;
+    NSURLSession* urlSession = nil;
     @synchronized (self) {
         if (_cancelled) {
-            cancelled = YES;
-        } else {
-            _activeSession = urlSession;
-            [task resume];
+            if (outError != NULL) {
+                *outError = [HttpManager cancelledError];
+            }
+            return nil;
         }
-    }
-    if (cancelled) {
-        [urlSession invalidateAndCancel];
-        _isRawRequest = NO;
-        _requestPinnedCert = nil;
+
+        _isRawRequest = isRawRequest;
+        _requestPinnedCert = pinnedCert;
         _renewedServerCert = nil;
         _requestCertMismatch = NO;
-        _requestMaxResponseSize = 0;
+        _requestMaxResponseSize = [HttpManager maxResponseSizeForRequest:urlRequest];
         _requestData = nil;
         _requestError = nil;
-        _requestLock = nil;
-        if (outError != NULL) {
-            *outError = [HttpManager cancelledError];
-        }
-        return nil;
+        _requestLock = dispatch_semaphore_create(0);
+
+        urlSession = [NSURLSession sessionWithConfiguration:sessionConfig delegate:self delegateQueue:nil];
+        _activeSession = urlSession;
+        [[urlSession dataTaskWithRequest:urlRequest] resume];
     }
 
     dispatch_semaphore_wait(_requestLock, DISPATCH_TIME_FOREVER);
